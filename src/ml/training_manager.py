@@ -19,6 +19,10 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import GradientBoostingRegressor, IsolationForest
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
+from src.api.database import sync_engine, get_sync_db
+from src.api.models import Telemetry, ModelRegistry, TrainingRun, ModelMetrics, PredictionsHistory
+from sqlmodel import select, func
+
 # Path constants
 SETTINGS_PATH = os.path.join(PROJECT_ROOT, "configs", "settings.json")
 DATASET_PATH = os.path.join(PROJECT_ROOT, "data", "processed", "wsn_dataset.csv")
@@ -104,10 +108,16 @@ def calculate_network_health(data):
     return 0.35 * battery_norm + 0.25 * signal_norm + 0.20 * latency_norm + 0.20 * loss_norm
 
 def prepare_all_data():
-    if not os.path.exists(DATASET_PATH):
-        raise FileNotFoundError(f"Processed dataset not found at: {DATASET_PATH}")
+    # Connect to PostgreSQL and load telemetry table
+    try:
+        with sync_engine.connect() as conn:
+            df = pd.read_sql("SELECT * FROM telemetry ORDER BY timestamp ASC", conn)
+    except Exception as e:
+        logger.error(f"Failed to query database for data preparation: {e}")
+        raise
         
-    df = pd.read_csv(DATASET_PATH)
+    if df.empty:
+        raise FileNotFoundError("PostgreSQL telemetry table is empty. Cannot retrain models.")
     
     # 1. Environmental Features Engineering
     dt_series = pd.to_datetime(df['unix_ts'], unit='s')
@@ -334,6 +344,7 @@ def retrain_models(bootstrap=False):
             predictions_df = pd.DataFrame({
                 "unix_ts": sub_df.loc[X_test.index, "unix_ts"],
                 "timestamp": sub_df.loc[X_test.index, "timestamp"],
+                "node_id": sub_df.loc[X_test.index, "node_id"],
                 "actual": y_test,
                 "predicted": preds_cand
             }).sort_values("unix_ts")
@@ -353,6 +364,73 @@ def retrain_models(bootstrap=False):
                 folder, filename = pred_map[key]
                 csv_path = os.path.join(folder, filename)
                 predictions_df.to_csv(csv_path, index=False)
+                
+            # Log training run, metrics, and predictions to PostgreSQL
+            try:
+                with get_sync_db() as session:
+                    # 1. Update/insert ModelRegistry entry
+                    db_model = session.get(ModelRegistry, key)
+                    if not db_model:
+                        db_model = ModelRegistry(
+                            model_key=key,
+                            active_version=new_version,
+                            description=f"Retrained prediction model for {key}",
+                            updated_at=datetime.utcnow()
+                        )
+                        session.add(db_model)
+                    else:
+                        db_model.active_version = new_version
+                        db_model.updated_at = datetime.utcnow()
+                        session.add(db_model)
+                    session.commit()
+                    
+                    # 2. Insert TrainingRun entry
+                    new_run = TrainingRun(
+                        model_key=key,
+                        version=new_version,
+                        status="active",
+                        created_at=datetime.utcnow(),
+                        dataset_size=dataset_size,
+                        algorithm=algo_name,
+                        file_path=filename
+                    )
+                    session.add(new_run)
+                    session.commit()
+                    
+                    # 3. Insert ModelMetrics entries
+                    run_id = new_run.run_id
+                    metrics_records = [
+                        ModelMetrics(run_id=run_id, metric_name="MAE", metric_value=float(cand_mae)),
+                        ModelMetrics(run_id=run_id, metric_name="RMSE", metric_value=float(cand_rmse)),
+                        ModelMetrics(run_id=run_id, metric_name="R2", metric_value=float(cand_r2))
+                    ]
+                    session.add_all(metrics_records)
+                    session.commit()
+                    
+                    # 4. Insert PredictionsHistory entries (clear old validation window first)
+                    from sqlalchemy import text
+                    session.execute(
+                        text("DELETE FROM predictions_history WHERE model_key = :model_key"),
+                        {"model_key": key}
+                    )
+                    session.commit()
+                    
+                    history_records = []
+                    for _, row in predictions_df.iterrows():
+                        ts_val = pd.to_datetime(row["timestamp"])
+                        history_records.append(PredictionsHistory(
+                            timestamp=ts_val,
+                            unix_ts=float(row["unix_ts"]),
+                            node_id=str(row["node_id"]),
+                            model_key=key,
+                            actual=float(row["actual"]),
+                            predicted=float(row["predicted"])
+                        ))
+                    session.add_all(history_records)
+                    session.commit()
+                    logger.info(f"Database logging completed for model retrain run: {key} {new_version}")
+            except Exception as dbe:
+                logger.error(f"Failed to log retrain run details for {key} to PostgreSQL: {dbe}")
                 
             logger.info(f"Model {key} version {new_version} deployed successfully.")
             
@@ -408,6 +486,47 @@ def retrain_models(bootstrap=False):
             }
             registry[key]["history"].append(new_entry)
             registry[key]["active_version"] = new_version
+            
+            # Log Isolation Forest to PostgreSQL ModelRegistry and TrainingRun tables
+            try:
+                with get_sync_db() as session:
+                    db_model = session.get(ModelRegistry, key)
+                    if not db_model:
+                        db_model = ModelRegistry(
+                            model_key=key,
+                            active_version=new_version,
+                            description=f"Retrained unsupervised anomaly model",
+                            updated_at=datetime.utcnow()
+                        )
+                        session.add(db_model)
+                    else:
+                        db_model.active_version = new_version
+                        db_model.updated_at = datetime.utcnow()
+                        session.add(db_model)
+                    session.commit()
+                    
+                    new_run = TrainingRun(
+                        model_key=key,
+                        version=new_version,
+                        status="active",
+                        created_at=datetime.utcnow(),
+                        dataset_size=dataset_size,
+                        algorithm="IsolationForest",
+                        file_path=filename
+                    )
+                    session.add(new_run)
+                    session.commit()
+                    
+                    run_id = new_run.run_id
+                    metrics_records = [
+                        ModelMetrics(run_id=run_id, metric_name="R2", metric_value=float(mean_score))
+                    ]
+                    session.add_all(metrics_records)
+                    session.commit()
+                    logger.info(f"Database logging completed for unsupervised model: {key} {new_version}")
+            except Exception as dbe:
+                logger.error(f"Failed to log retrain run details for unsupervised {key} to PostgreSQL: {dbe}")
+                
             logger.info(f"Model anomaly_model version {new_version} deployed successfully.")
             any_model_deployed = True
     except Exception as e:
@@ -425,16 +544,12 @@ def check_and_run_pipeline():
     min_new_samples = retrain_config.get("min_new_samples", 500)
     min_time_elapsed_hours = retrain_config.get("min_time_elapsed_hours", 24)
     
-    # Read current dataset size
-    if not os.path.exists(DATASET_PATH):
-        logger.warning(f"Dataset path '{DATASET_PATH}' does not exist yet. Skipping check.")
-        return
-        
+    # Query dataset size from database
     try:
-        df = pd.read_csv(DATASET_PATH)
-        current_size = len(df)
+        with get_sync_db() as session:
+            current_size = session.execute(select(func.count(Telemetry.id))).scalar() or 0
     except Exception as e:
-        logger.error(f"Error reading dataset: {e}")
+        logger.error(f"Error querying telemetry count in database: {e}")
         return
         
     registry = read_registry()
