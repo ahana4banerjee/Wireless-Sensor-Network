@@ -34,6 +34,7 @@ class Telemetry(SQLModel, table=True):
     latency_ms: Optional[float] = Field(default=None)
     packet_loss_rate: Optional[float] = Field(default=None)
     seq_num: Optional[int] = Field(default=None)
+    anomaly_flag: int = Field(default=0, nullable=False)
 
 # ==============================================================================
 # 2. Digital Twin Model
