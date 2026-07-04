@@ -1,6 +1,6 @@
 {
     "temp_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -13,12 +13,51 @@
                     "R2": -0.000956054546990659
                 },
                 "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "temp_model.pkl",
+                "created_time": "2026-07-04T21:45:48Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 1.0758307414493318,
+                    "RMSE": 1.4261321318873181,
+                    "R2": 0.7817876347611061
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "temp_model.pkl",
+                "created_time": "2026-07-04T21:47:27Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 1.0758307414493318,
+                    "RMSE": 1.4261321318873181,
+                    "R2": 0.7817876347611061
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "temp_model.pkl",
+                "created_time": "2026-07-04T21:51:45Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 1.0758307414493318,
+                    "RMSE": 1.4261321318873181,
+                    "R2": 0.7817876347611061
+                },
+                "algorithm": "LinearRegression",
                 "status": "active"
             }
         ]
     },
     "humidity_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -31,12 +70,51 @@
                     "R2": -8.19759447079349e-06
                 },
                 "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "humidity_model.pkl",
+                "created_time": "2026-07-04T21:45:48Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 8.247669535531308,
+                    "RMSE": 10.215324235693714,
+                    "R2": 0.5012591156866042
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "humidity_model.pkl",
+                "created_time": "2026-07-04T21:47:27Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 8.247669535531308,
+                    "RMSE": 10.215324235693714,
+                    "R2": 0.5012591156866042
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "humidity_model.pkl",
+                "created_time": "2026-07-04T21:51:46Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 8.247669535531308,
+                    "RMSE": 10.215324235693714,
+                    "R2": 0.5012591156866042
+                },
+                "algorithm": "LinearRegression",
                 "status": "active"
             }
         ]
     },
     "battery_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -49,12 +127,51 @@
                     "R2": -0.0005228820773413023
                 },
                 "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "battery_model.pkl",
+                "created_time": "2026-07-04T21:45:48Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 24.789488221291315,
+                    "RMSE": 28.446962643970565,
+                    "R2": -0.0015797493188181022
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "battery_model.pkl",
+                "created_time": "2026-07-04T21:47:27Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 24.789488221291315,
+                    "RMSE": 28.446962643970565,
+                    "R2": -0.0015797493188181022
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "battery_model.pkl",
+                "created_time": "2026-07-04T21:51:46Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 24.789488221291315,
+                    "RMSE": 28.446962643970565,
+                    "R2": -0.0015797493188181022
+                },
+                "algorithm": "LinearRegression",
                 "status": "active"
             }
         ]
     },
     "latency_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -67,12 +184,51 @@
                     "R2": -4.336577118957408e-06
                 },
                 "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "latency_model.pkl",
+                "created_time": "2026-07-04T21:45:48Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 222.15649373068848,
+                    "RMSE": 282.5499390375959,
+                    "R2": 0.0007623551561286579
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "latency_model.pkl",
+                "created_time": "2026-07-04T21:47:28Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 222.15649373068848,
+                    "RMSE": 282.5499390375959,
+                    "R2": 0.0007623551561286579
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "latency_model.pkl",
+                "created_time": "2026-07-04T21:51:46Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 222.15649373068848,
+                    "RMSE": 282.5499390375959,
+                    "R2": 0.0007623551561286579
+                },
+                "algorithm": "LinearRegression",
                 "status": "active"
             }
         ]
     },
     "packet_loss_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -85,12 +241,51 @@
                     "R2": -0.02564558096033842
                 },
                 "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "packet_loss_model.pkl",
+                "created_time": "2026-07-04T21:45:48Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.9377549584477946,
+                    "RMSE": 1.276696654069907,
+                    "R2": 0.040720398809941716
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "packet_loss_model.pkl",
+                "created_time": "2026-07-04T21:47:28Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.9377549584477946,
+                    "RMSE": 1.276696654069907,
+                    "R2": 0.040720398809941716
+                },
+                "algorithm": "LinearRegression",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "packet_loss_model.pkl",
+                "created_time": "2026-07-04T21:51:46Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.9377549584477946,
+                    "RMSE": 1.276696654069907,
+                    "R2": 0.040720398809941716
+                },
+                "algorithm": "LinearRegression",
                 "status": "active"
             }
         ]
     },
     "gb_battery_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -103,12 +298,51 @@
                     "R2": 0.9400490947764596
                 },
                 "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "gb_battery_model.pkl",
+                "created_time": "2026-07-04T21:45:49Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 1.077409982174409,
+                    "RMSE": 6.913657229027885,
+                    "R2": 0.9405157674738944
+                },
+                "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "gb_battery_model.pkl",
+                "created_time": "2026-07-04T21:47:29Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 1.077409982174409,
+                    "RMSE": 6.913657229027885,
+                    "R2": 0.9405157674738944
+                },
+                "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "gb_battery_model.pkl",
+                "created_time": "2026-07-04T21:51:47Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 1.077409982174409,
+                    "RMSE": 6.913657229027885,
+                    "R2": 0.9405157674738944
+                },
+                "algorithm": "GradientBoostingRegressor",
                 "status": "active"
             }
         ]
     },
     "gb_latency_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -121,12 +355,51 @@
                     "R2": 0.018811415405988408
                 },
                 "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "gb_latency_model.pkl",
+                "created_time": "2026-07-04T21:45:50Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 221.24317928788534,
+                    "RMSE": 277.6065537790913,
+                    "R2": -0.004396173683911764
+                },
+                "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "gb_latency_model.pkl",
+                "created_time": "2026-07-04T21:47:30Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 221.24317928788534,
+                    "RMSE": 277.6065537790913,
+                    "R2": -0.004396173683911764
+                },
+                "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "gb_latency_model.pkl",
+                "created_time": "2026-07-04T21:51:49Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 221.24317928788534,
+                    "RMSE": 277.6065537790913,
+                    "R2": -0.004396173683911764
+                },
+                "algorithm": "GradientBoostingRegressor",
                 "status": "active"
             }
         ]
     },
     "gb_packet_loss_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -139,12 +412,51 @@
                     "R2": 0.3414605620098631
                 },
                 "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "gb_packet_loss_model.pkl",
+                "created_time": "2026-07-04T21:45:51Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.220866865677225,
+                    "RMSE": 1.3406367097804566,
+                    "R2": -0.27368521598237217
+                },
+                "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "gb_packet_loss_model.pkl",
+                "created_time": "2026-07-04T21:47:32Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.220866865677225,
+                    "RMSE": 1.3406367097804566,
+                    "R2": -0.27368521598237217
+                },
+                "algorithm": "GradientBoostingRegressor",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "gb_packet_loss_model.pkl",
+                "created_time": "2026-07-04T21:51:50Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.220866865677225,
+                    "RMSE": 1.3406367097804566,
+                    "R2": -0.27368521598237217
+                },
+                "algorithm": "GradientBoostingRegressor",
                 "status": "active"
             }
         ]
     },
     "anomaly_model": {
-        "active_version": "v1",
+        "active_version": "v4",
         "history": [
             {
                 "version": "v1",
@@ -155,6 +467,45 @@
                     "MAE": 0.0,
                     "RMSE": 0.0,
                     "R2": 0.09712472880646572
+                },
+                "algorithm": "IsolationForest",
+                "status": "deployed"
+            },
+            {
+                "version": "v2",
+                "filename": "anomaly_model.pkl",
+                "created_time": "2026-07-04T21:45:52Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.0,
+                    "RMSE": 0.0,
+                    "R2": 0.09722139751607205
+                },
+                "algorithm": "IsolationForest",
+                "status": "deployed"
+            },
+            {
+                "version": "v3",
+                "filename": "anomaly_model.pkl",
+                "created_time": "2026-07-04T21:47:32Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.0,
+                    "RMSE": 0.0,
+                    "R2": 0.09722139751607205
+                },
+                "algorithm": "IsolationForest",
+                "status": "deployed"
+            },
+            {
+                "version": "v4",
+                "filename": "anomaly_model.pkl",
+                "created_time": "2026-07-04T21:51:50Z",
+                "dataset_size": 2439,
+                "metrics": {
+                    "MAE": 0.0,
+                    "RMSE": 0.0,
+                    "R2": 0.09722139751607205
                 },
                 "algorithm": "IsolationForest",
                 "status": "active"
