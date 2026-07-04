@@ -17,13 +17,16 @@ import json
 import time
 import threading
 import logging
+from datetime import datetime
+from sqlalchemy import text
+from sqlmodel import select
+from src.api.database import get_sync_db
+from src.api.models import DigitalTwin
 
 logger = logging.getLogger("DigitalTwinManager")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, "..", ".."))
-TWINS_DIR = os.path.join(PROJECT_ROOT, "data", "twins")
-TWINS_STATE_PATH = os.path.join(TWINS_DIR, "twins_state.json")
 REGISTRY_PATH = os.path.join(PROJECT_ROOT, "configs", "nodes_registry.json")
 
 # A node is considered OFFLINE if no packet received in this many seconds
@@ -64,105 +67,48 @@ def _compute_health_score(battery: float, signal_dbm: float,
     return round(score, 2)
 
 
-def _empty_twin(node_id: str, registry_entry: dict = None) -> dict:
-    """Returns a default twin skeleton for a node not yet seen on MQTT."""
-    reg = registry_entry or {}
-    return {
-        # Identity
-        "node_id":          node_id,
-        "location":         reg.get("location", node_id),
-        "coordinates":      reg.get("coordinates", {}),
-        "sensor_type":      reg.get("sensor_type", "Unknown"),
-        "firmware_version": reg.get("firmware_version", "Unknown"),
-        "mac_address":      reg.get("mac_address", None),
-        # Status
-        "status":           "OFFLINE",
-        "last_heartbeat":   None,
-        "last_data":        None,
-        # Sensor values
-        "temperature":      None,
-        "humidity":         None,
-        "pressure":         None,
-        "condition":        None,
-        # Network metrics
-        "battery_level":    None,
-        "signal_strength":  None,
-        "latency_ms":       None,
-        "packet_loss_rate": None,
-        "seq_num":          None,
-        # Computed
-        "health_score":     None,
-        # Meta
-        "created_at":       time.time(),
-        "updated_at":       None,
-    }
-
-
 class DigitalTwinManager:
     """
-    Thread-safe manager for the Digital Twin state store.
+    Thread-safe manager for the Digital Twin state store backed by PostgreSQL.
 
     Responsibilities:
-    - Scaffold twins from nodes_registry.json on startup.
-    - Accept MQTT-derived updates from backend.py.
-    - Persist state to twins_state.json after every update.
-    - Expose read methods consumed by the FastAPI twins router.
+    - Scaffold twins from nodes_registry.json on startup into PostgreSQL.
+    - Accept MQTT-derived updates from backend.py and update PostgreSQL.
+    - Expose read methods querying PostgreSQL.
     """
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._twins: dict[str, dict] = {}
-        os.makedirs(TWINS_DIR, exist_ok=True)
-        self._load_state()
         self._scaffold_from_registry()
 
-    # ── Persistence ────────────────────────────────────────────────────────────
-
-    def _load_state(self):
-        """Load existing twin state from disk (survives process restarts)."""
-        if os.path.exists(TWINS_STATE_PATH):
-            try:
-                with open(TWINS_STATE_PATH, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                    if isinstance(loaded, dict):
-                        self._twins = loaded
-                        logger.info(f"[DigitalTwin] Loaded {len(self._twins)} twins from disk.")
-            except Exception as e:
-                logger.warning(f"[DigitalTwin] Could not load state file: {e}. Starting fresh.")
-
-    def _save_state(self):
-        """Atomically write twin state to disk using a temp-file swap."""
-        tmp_path = TWINS_STATE_PATH + ".tmp"
-        try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(self._twins, f, indent=2)
-            os.replace(tmp_path, TWINS_STATE_PATH)
-        except Exception as e:
-            logger.error(f"[DigitalTwin] Failed to persist state: {e}")
+    # ── Scaffold ────────────────────────────────────────────────────────────
 
     def _scaffold_from_registry(self):
-        """Pre-populate twins for all registered nodes if not already present."""
+        """Pre-populate twins in database for all registered nodes if not already present."""
         if not os.path.exists(REGISTRY_PATH):
             return
         try:
             with open(REGISTRY_PATH, "r", encoding="utf-8") as f:
                 registry = json.load(f)
-            changed = False
-            for node_id, entry in registry.items():
-                if node_id not in self._twins:
-                    self._twins[node_id] = _empty_twin(node_id, entry)
-                    changed = True
-                    logger.info(f"[DigitalTwin] Scaffolded twin for {node_id} ({entry.get('location')})")
-                else:
-                    # Refresh registry-sourced metadata in case registry was updated
-                    self._twins[node_id]["location"]         = entry.get("location", node_id)
-                    self._twins[node_id]["coordinates"]      = entry.get("coordinates", {})
-                    self._twins[node_id]["sensor_type"]      = entry.get("sensor_type", "Unknown")
-                    self._twins[node_id]["firmware_version"] = entry.get("firmware_version", "Unknown")
-                    self._twins[node_id]["mac_address"]      = entry.get("mac_address")
-                    changed = True
-            if changed:
-                self._save_state()
+            
+            with get_sync_db() as session:
+                for node_id, entry in registry.items():
+                    location = entry.get("location", node_id)
+                    existing = session.get(DigitalTwin, location)
+                    if not existing:
+                        twin = DigitalTwin(
+                            node_id=location,
+                            status="OFFLINE",
+                            last_heartbeat=None,
+                            last_data=None,
+                            sensor_values={},
+                            network_metrics={},
+                            health_score=None,
+                            updated_at=datetime.utcnow()
+                        )
+                        session.add(twin)
+                        logger.info(f"[DigitalTwin] Scaffolded database twin for {location} (node_id: {node_id})")
+                session.commit()
         except Exception as e:
             logger.error(f"[DigitalTwin] Failed to scaffold from registry: {e}")
 
@@ -170,7 +116,7 @@ class DigitalTwinManager:
 
     def update_twin(self, node_id: str, location: str, data: dict, msg_type: str = "data"):
         """
-        Update or create a twin from an incoming MQTT packet.
+        Update or create a twin from an incoming MQTT packet in PostgreSQL.
 
         Args:
             node_id:  Raw MQTT topic segment (e.g. "node_01" or a MAC address).
@@ -178,106 +124,180 @@ class DigitalTwinManager:
             data:     Flattened telemetry dict from backend flatten_payload().
             msg_type: "data" or "status".
         """
-        now = time.time()
+        now = datetime.utcnow()
+        sensor_values = {}
+        network_metrics = {}
+        health_score = None
+
+        if msg_type == "status":
+            if "battery_level" in data:
+                network_metrics["battery_level"] = data.get("battery_level")
+            if "signal_strength" in data:
+                network_metrics["signal_strength"] = data.get("signal_strength")
+        elif msg_type == "data":
+            # Sensor values
+            sensor_values = {
+                "temperature": data.get("temp"),
+                "humidity": data.get("humidity"),
+                "pressure": data.get("pressure"),
+                "condition": data.get("condition")
+            }
+            # Network metrics
+            network_metrics = {
+                "battery_level": data.get("battery_level"),
+                "signal_strength": data.get("signal_strength"),
+                "latency_ms": data.get("latency_ms"),
+                "packet_loss_rate": data.get("packet_loss_rate"),
+                "seq_num": data.get("seq_num")
+            }
+            # Compute health score
+            health_score = _compute_health_score(
+                battery=float(data.get("battery_level") or 0),
+                signal_dbm=float(data.get("signal_strength") or -80),
+                latency_ms=float(data.get("latency_ms") or 0),
+                packet_loss=float(data.get("packet_loss_rate") or 0),
+            )
+
+        params = {
+            "node_id": location,
+            "status": "ONLINE",
+            "last_heartbeat": now,
+            "last_data": now if msg_type == "data" else None,
+            "sensor_values": json.dumps(sensor_values),
+            "network_metrics": json.dumps(network_metrics),
+            "health_score": health_score,
+            "updated_at": now
+        }
+
+        # SQL query using JSONB merge (||) to merge new values into existing jsonb maps
+        query = text("""
+            INSERT INTO digital_twins (node_id, status, last_heartbeat, last_data, sensor_values, network_metrics, health_score, updated_at)
+            VALUES (:node_id, :status, :last_heartbeat, :last_data, CAST(:sensor_values AS JSONB), CAST(:network_metrics AS JSONB), :health_score, :updated_at)
+            ON CONFLICT (node_id) DO UPDATE SET
+                status = EXCLUDED.status,
+                last_heartbeat = COALESCE(EXCLUDED.last_heartbeat, digital_twins.last_heartbeat),
+                last_data = COALESCE(EXCLUDED.last_data, digital_twins.last_data),
+                sensor_values = COALESCE(digital_twins.sensor_values, CAST('{}' AS JSONB)) || COALESCE(CAST(:sensor_values AS JSONB), CAST('{}' AS JSONB)),
+                network_metrics = COALESCE(digital_twins.network_metrics, CAST('{}' AS JSONB)) || COALESCE(CAST(:network_metrics AS JSONB), CAST('{}' AS JSONB)),
+                health_score = COALESCE(EXCLUDED.health_score, digital_twins.health_score),
+                updated_at = EXCLUDED.updated_at;
+        """)
 
         with self._lock:
-            # Use the location as the canonical twin key for backward compatibility
-            key = location
-
-            # Bootstrap new twin if not yet seen
-            if key not in self._twins:
-                self._twins[key] = _empty_twin(key)
-                self._twins[key]["node_id"]  = node_id
-                self._twins[key]["location"] = location
-
-            twin = self._twins[key]
-            twin["node_id"]  = node_id
-            twin["location"] = location
-            twin["status"]   = "ONLINE"
-            twin["updated_at"] = now
-
-            if msg_type == "status":
-                twin["last_heartbeat"] = now
-                # Update network metrics from status heartbeat if present
-                if "battery_level" in data:
-                    twin["battery_level"] = data.get("battery_level")
-                if "signal_strength" in data:
-                    twin["signal_strength"] = data.get("signal_strength")
-
-            elif msg_type == "data":
-                twin["last_heartbeat"] = now
-                twin["last_data"]      = now
-
-                # Sensor readings
-                twin["temperature"]  = data.get("temp")
-                twin["humidity"]     = data.get("humidity")
-                twin["pressure"]     = data.get("pressure")
-                twin["condition"]    = data.get("condition")
-
-                # Network metrics
-                twin["battery_level"]    = data.get("battery_level")
-                twin["signal_strength"]  = data.get("signal_strength")
-                twin["latency_ms"]       = data.get("latency_ms")
-                twin["packet_loss_rate"] = data.get("packet_loss_rate")
-                twin["seq_num"]          = data.get("seq_num")
-
-                # Computed health score
-                twin["health_score"] = _compute_health_score(
-                    battery=float(twin["battery_level"] or 0),
-                    signal_dbm=float(twin["signal_strength"] or -80),
-                    latency_ms=float(twin["latency_ms"] or 0),
-                    packet_loss=float(twin["packet_loss_rate"] or 0),
-                )
-
-            self._save_state()
+            try:
+                with get_sync_db() as session:
+                    session.execute(query, params)
+                    session.commit()
+            except Exception as e:
+                logger.error(f"[DigitalTwin] Failed to update twin for {location}: {e}")
 
     def mark_offline(self, location: str):
-        """Mark a twin as OFFLINE (called by the watchdog in backend.py)."""
+        """Mark a twin as OFFLINE in the database."""
         with self._lock:
-            if location in self._twins:
-                self._twins[location]["status"] = "OFFLINE"
-                self._twins[location]["updated_at"] = time.time()
-                self._save_state()
+            try:
+                with get_sync_db() as session:
+                    twin = session.get(DigitalTwin, location)
+                    if twin:
+                        twin.status = "OFFLINE"
+                        twin.updated_at = datetime.utcnow()
+                        session.add(twin)
+                        session.commit()
+                        logger.info(f"[DigitalTwin] Marked node {location} as OFFLINE in database.")
+                    else:
+                        logger.warning(f"[DigitalTwin] Node {location} not found to mark offline.")
+            except Exception as e:
+                logger.error(f"[DigitalTwin] Failed to mark offline for {location}: {e}")
 
-    # ── Read API (called by FastAPI twins router) ──────────────────────────────
+    # ── Read API (called by FastAPI twins router / others) ──────────────────────
 
     def get_all(self) -> dict:
-        """Returns snapshot of all twins."""
-        with self._lock:
-            return dict(self._twins)
+        """Returns snapshot of all twins from the database."""
+        from src.utils.node_registry import load_node_registry
+        
+        registry = load_node_registry()
+        reg_map = {entry.get("location", nid): entry for nid, entry in registry.items()}
+        
+        twins_dict = {}
+        try:
+            with get_sync_db() as session:
+                db_twins = session.execute(select(DigitalTwin)).scalars().all()
+                for t in db_twins:
+                    loc = t.node_id
+                    reg = reg_map.get(loc, {})
+                    
+                    last_hb = t.last_heartbeat.timestamp() if t.last_heartbeat else None
+                    last_dt = t.last_data.timestamp() if t.last_data else None
+                    up_at = t.updated_at.timestamp() if t.updated_at else None
+                    
+                    sensor = t.sensor_values or {}
+                    net = t.network_metrics or {}
+                    
+                    twins_dict[loc] = {
+                        "node_id":          reg.get("node_id", loc),
+                        "location":         loc,
+                        "coordinates":      reg.get("coordinates", {}),
+                        "sensor_type":      reg.get("sensor_type", "Unknown"),
+                        "firmware_version": reg.get("firmware_version", "Unknown"),
+                        "mac_address":      reg.get("mac_address", None),
+                        "status":           t.status,
+                        "last_heartbeat":   last_hb,
+                        "last_data":        last_dt,
+                        "temperature":      sensor.get("temperature"),
+                        "humidity":         sensor.get("humidity"),
+                        "pressure":         sensor.get("pressure"),
+                        "condition":        sensor.get("condition"),
+                        "battery_level":    net.get("battery_level"),
+                        "signal_strength":  net.get("signal_strength"),
+                        "latency_ms":       net.get("latency_ms"),
+                        "packet_loss_rate": net.get("packet_loss_rate"),
+                        "seq_num":          net.get("seq_num"),
+                        "health_score":     t.health_score,
+                        "updated_at":       up_at,
+                    }
+        except Exception as e:
+            logger.error(f"[DigitalTwin] get_all failed: {e}")
+        return twins_dict
 
     def get_by_id(self, query: str):
         """
         Returns a single twin by node_id key, location name, or raw MQTT node_id.
         Returns None if not found.
         """
-        with self._lock:
-            # Direct key lookup (location-keyed)
-            if query in self._twins:
-                return self._twins[query]
-            # Search by node_id field
-            for twin in self._twins.values():
-                if twin.get("node_id") == query:
-                    return twin
-            return None
+        twins = self.get_all()
+        if query in twins:
+            return twins[query]
+        clean_query = query.strip().lower().replace(":", "")
+        for twin in twins.values():
+            if twin.get("node_id") == query:
+                return twin
+            mac = twin.get("mac_address", "") or ""
+            if mac.strip().lower().replace(":", "") == clean_query:
+                return twin
+        return None
 
     def get_summary(self) -> dict:
-        """Returns a lightweight summary for dashboard stat cards."""
-        with self._lock:
-            total   = len(self._twins)
-            online  = sum(1 for t in self._twins.values() if t.get("status") == "ONLINE")
-            offline = total - online
-            scores  = [t["health_score"] for t in self._twins.values()
-                       if t.get("health_score") is not None]
-            avg_health = round(sum(scores) / len(scores), 2) if scores else None
+        """Returns lightweight aggregate stats across all twins."""
+        twins = self.get_all()
+        if not twins:
             return {
-                "total_nodes":     total,
-                "online_nodes":    online,
-                "offline_nodes":   offline,
-                "avg_health_score": avg_health,
+                "total_nodes":     0,
+                "online_nodes":    0,
+                "offline_nodes":   0,
+                "avg_health_score": None,
             }
+        total   = len(twins)
+        online  = sum(1 for t in twins.values() if t.get("status") == "ONLINE")
+        offline = total - online
+        scores  = [t["health_score"] for t in twins.values()
+                   if t.get("health_score") is not None]
+        avg_health = round(sum(scores) / len(scores), 2) if scores else None
+        return {
+            "total_nodes":     total,
+            "online_nodes":    online,
+            "offline_nodes":   offline,
+            "avg_health_score": avg_health,
+        }
 
 
 # ── Module-level singleton ─────────────────────────────────────────────────────
-# Importing this from anywhere in the same Python process gives the same instance.
 twin_manager = DigitalTwinManager()

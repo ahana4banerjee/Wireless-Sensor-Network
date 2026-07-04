@@ -10,6 +10,10 @@ import random
 from collections import deque
 import logging
 from logging.handlers import RotatingFileHandler
+from datetime import datetime
+from sqlmodel import select
+from src.api.database import get_sync_db
+from src.api.models import Telemetry, Alert
 from utils.fault_detector import FaultDetector
 from utils.digital_twin_manager import twin_manager
 
@@ -93,7 +97,7 @@ fault_detector = FaultDetector()
 ALERTS_LOG_FILE = os.path.join(LOG_DIR, "alerts.log")
 
 def log_alert(alert):
-    """Logs structured alerts to console/file loggers and appends to data/logs/alerts.log."""
+    """Logs structured alerts to console/file loggers and writes to PostgreSQL database."""
     severity = alert["severity"]
     msg = f"ALERT [{alert['alert_type']}] ({severity}) - {alert['node_id']}: {alert['message']} (value: {alert['value']})"
     
@@ -105,10 +109,50 @@ def log_alert(alert):
         logger.info(f"RESOLVED [{alert['alert_type']}] - {alert['node_id']}: {alert['message']}")
         
     try:
-        with open(ALERTS_LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(alert) + "\n")
+        unix_ts = alert.get("unix_ts", time.time())
+        ts = datetime.utcfromtimestamp(unix_ts)
+        
+        with get_sync_db() as session:
+            if severity == "RESOLVED":
+                # Find active alert to resolve
+                stmt = select(Alert).where(
+                    Alert.node_id == alert["node_id"],
+                    Alert.alert_type == alert["alert_type"],
+                    Alert.resolved_at == None
+                )
+                active_alert = session.execute(stmt).scalars().first()
+                if active_alert:
+                    active_alert.resolved_at = ts
+                    session.add(active_alert)
+                    logger.info(f"Resolved alert [{alert['alert_type']}] for node {alert['node_id']} in database.")
+                else:
+                    new_alert = Alert(
+                        timestamp=ts,
+                        unix_ts=unix_ts,
+                        node_id=alert["node_id"],
+                        alert_type=alert["alert_type"],
+                        severity=severity,
+                        message=alert["message"],
+                        value=alert["value"],
+                        resolved_at=ts
+                    )
+                    session.add(new_alert)
+            else:
+                # Insert new alert
+                new_alert = Alert(
+                    timestamp=ts,
+                    unix_ts=unix_ts,
+                    node_id=alert["node_id"],
+                    alert_type=alert["alert_type"],
+                    severity=severity,
+                    message=alert["message"],
+                    value=alert["value"],
+                    resolved_at=None
+                )
+                session.add(new_alert)
+            session.commit()
     except Exception as e:
-        logger.error(f"Failed to write alert to log file: {e}")
+        logger.error(f"Failed to write alert to database: {e}")
 
 def update_packet_loss(city, seq_num):
     """Calculates running packet loss percentage based on sequence number gaps."""
@@ -340,80 +384,42 @@ def on_message(client, userdata, msg):
             except Exception as te:
                 logger.debug(f"[DigitalTwin] Failed to update twin on data: {te}")
             
-            # 3. Log to City-Specific CSV
-            save_to_csv(city, flat_data)
-            
-            # 4. Log to Unified Processed Dataset
-            save_to_processed_dataset(city, flat_data)
+            # 3. Log to PostgreSQL database telemetry table
+            save_telemetry_to_db(flat_data)
 
     except Exception as e:
         logger.error(f"Backend failed to process message: {e}")
 
-def save_to_csv(city, data):
+def save_telemetry_to_db(data):
     """
-    Ensures the log directory exists, creates a city-specific CSV if missing,
-    aligns the column values to STANDARD_COLUMNS, and appends the row.
+    Saves telemetry record to the PostgreSQL database telemetry table.
     """
-    os.makedirs(LOG_DIR, exist_ok=True)
-    file_path = os.path.join(LOG_DIR, f"{city}_history.csv")
-    file_exists = os.path.isfile(file_path)
-    
-    # Create the DataFrame from the current reading
-    df = pd.DataFrame([data])
-    
-    # Align DataFrame columns to STANDARD_COLUMNS (filling missing columns with None)
-    for col in STANDARD_COLUMNS:
-        if col not in df.columns:
-            df[col] = None
-    df = df[STANDARD_COLUMNS]
-    
-    # Write to CSV
-    df.to_csv(
-        file_path, 
-        mode='a', 
-        index=False, 
-        header=not file_exists, 
-        encoding='utf-8'
-    )
-
-def save_to_processed_dataset(city, data):
-    """
-    Appends the telemetry record to the unified processed dataset (wsn_dataset.csv),
-    ensuring it is aligned to the unified dataset columns.
-    """
-    processed_dir = os.path.join(os.path.dirname(__file__), "..", "data", "processed")
-    os.makedirs(processed_dir, exist_ok=True)
-    file_path = os.path.join(processed_dir, "wsn_dataset.csv")
-    file_exists = os.path.isfile(file_path)
-    
-    # Copy data dictionary to avoid modifying original
-    dataset_row = data.copy()
-    dataset_row["city"] = city
-    dataset_row["anomaly_flag"] = 0 # Default to 0 (normal) for streaming data
-    
-    # Dynamically read header if file exists to support ML scoring columns
-    if file_exists:
-        try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                dataset_columns = f.readline().strip().split(",")
-        except Exception:
-            dataset_columns = STANDARD_COLUMNS + ["city", "anomaly_flag"]
-    else:
-        dataset_columns = STANDARD_COLUMNS + ["city", "anomaly_flag"]
-    
-    df = pd.DataFrame([dataset_row])
-    for col in dataset_columns:
-        if col not in df.columns:
-            df[col] = None
-    df = df[dataset_columns]
-    
-    df.to_csv(
-        file_path, 
-        mode='a', 
-        index=False, 
-        header=not file_exists, 
-        encoding='utf-8'
-    )
+    try:
+        unix_ts = data.get("unix_ts", time.time())
+        ts = datetime.utcfromtimestamp(unix_ts)
+        
+        telemetry = Telemetry(
+            timestamp=ts,
+            unix_ts=unix_ts,
+            node_id=data.get("node_id"),
+            condition=data.get("condition", "N/A"),
+            temp=data.get("temp"),
+            humidity=data.get("humidity"),
+            pressure=data.get("pressure"),
+            wind_speed=data.get("wind_speed"),
+            battery_level=data.get("battery_level"),
+            signal_strength=data.get("signal_strength"),
+            latency_ms=data.get("latency_ms"),
+            packet_loss_rate=data.get("packet_loss_rate"),
+            seq_num=data.get("seq_num")
+        )
+        
+        with get_sync_db() as session:
+            session.add(telemetry)
+            session.commit()
+            logger.debug(f"Successfully saved telemetry for {data.get('node_id')} to database.")
+    except Exception as e:
+        logger.error(f"Failed to save telemetry to database: {e}")
 
 
 def monitor_health():

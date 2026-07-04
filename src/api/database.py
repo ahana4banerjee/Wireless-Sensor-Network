@@ -59,9 +59,12 @@ async def get_db():
         finally:
             await session.close()
 
+from contextlib import contextmanager
+
+@contextmanager
 def get_sync_db():
     """
-    Synchronous context manager/generator yielding a standard session.
+    Synchronous context manager yielding a standard session.
     For use in backend.py daemon and training_manager.py.
     """
     session = SyncSessionLocal()
