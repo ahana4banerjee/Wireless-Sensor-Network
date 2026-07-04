@@ -22,29 +22,16 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, "..", "..", ".."))
 TWINS_STATE_PATH = os.path.join(PROJECT_ROOT, "data", "twins", "twins_state.json")
 
 
-def _read_twins() -> Dict[str, Any]:
-    """
-    Read Digital Twin state from the shared JSON file.
-    Returns an empty dict if the file doesn't exist yet (backend not started).
-    """
-    if not os.path.exists(TWINS_STATE_PATH):
-        return {}
-    try:
-        with open(TWINS_STATE_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, dict) else {}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to read twin state: {e}")
-
+from src.utils.digital_twin_manager import twin_manager
 
 @router.get("/twins")
 def get_all_twins():
     """
-    Returns the complete Digital Twin registry.
+    Returns the complete Digital Twin registry from PostgreSQL.
     Each entry contains real-time sensor values, network health metrics,
     computed health score, and online/offline status.
     """
-    twins = _read_twins()
+    twins = twin_manager.get_all()
     return {
         "count": len(twins),
         "twins": list(twins.values())
@@ -53,29 +40,14 @@ def get_all_twins():
 
 @router.get("/twins/summary")
 def get_twins_summary():
-    """Returns lightweight aggregate stats across all twins."""
-    twins = _read_twins()
-    if not twins:
-        return {"total_nodes": 0, "online_nodes": 0, "offline_nodes": 0, "avg_health_score": None}
-
-    total   = len(twins)
-    online  = sum(1 for t in twins.values() if t.get("status") == "ONLINE")
-    offline = total - online
-    scores  = [t["health_score"] for t in twins.values() if t.get("health_score") is not None]
-    avg_health = round(sum(scores) / len(scores), 2) if scores else None
-
-    return {
-        "total_nodes":      total,
-        "online_nodes":     online,
-        "offline_nodes":    offline,
-        "avg_health_score": avg_health,
-    }
+    """Returns lightweight aggregate stats across all twins from PostgreSQL."""
+    return twin_manager.get_summary()
 
 
 @router.get("/twins/{node_id}")
 def get_twin(node_id: str):
     """
-    Returns the Digital Twin for a specific node.
+    Returns the Digital Twin for a specific node from PostgreSQL.
 
     The `node_id` path parameter is resolved in priority order:
       1. Direct key match (location name, e.g. "Bangalore")
@@ -84,23 +56,11 @@ def get_twin(node_id: str):
 
     Returns 404 if not found.
     """
-    twins = _read_twins()
-
-    # 1. Direct location key
-    if node_id in twins:
-        return twins[node_id]
-
-    # 2. Match by node_id field or mac_address (case-insensitive, colon-stripped)
-    clean_query = node_id.strip().lower().replace(":", "")
-    for twin in twins.values():
-        if twin.get("node_id") == node_id:
-            return twin
-        mac = twin.get("mac_address", "") or ""
-        if mac.strip().lower().replace(":", "") == clean_query:
-            return twin
-
-    raise HTTPException(
-        status_code=404,
-        detail=f"No Digital Twin found for identifier '{node_id}'. "
-               f"Use the node_id, location name, or MAC address."
-    )
+    twin = twin_manager.get_by_id(node_id)
+    if not twin:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No Digital Twin found for identifier '{node_id}'. "
+                   f"Use the node_id, location name, or MAC address."
+        )
+    return twin

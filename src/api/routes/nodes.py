@@ -13,32 +13,35 @@ router = APIRouter()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "data", "logs"))
 
+from src.api.database import get_sync_db
+from src.api.models import Telemetry
+from sqlmodel import select
+
 def get_latest_telemetry_for_all():
-    """Reads the final row of each city telemetry history log file, or replays data in Demo Mode."""
+    """Queries PostgreSQL to get the latest telemetry row for each node, or replays data in Demo Mode."""
     if is_demo_mode():
         return get_demo_telemetry_for_all()
         
     telemetry = []
-    if not os.path.exists(LOG_DIR):
-        return telemetry
+    try:
+        with get_sync_db() as session:
+            # Query the latest telemetry row for each node using DISTINCT ON (PostgreSQL feature)
+            stmt = select(Telemetry).distinct(Telemetry.node_id).order_by(Telemetry.node_id, Telemetry.timestamp.desc())
+            results = session.execute(stmt).scalars().all()
+            for t in results:
+                row_dict = t.model_dump()
+                # Format timestamp to string ctime format for Pydantic/response parsing
+                row_dict["timestamp"] = row_dict["timestamp"].strftime("%a %b %d %H:%M:%S %Y")
+                row_dict["city"] = row_dict["node_id"]
+                
+                # Clean up any None fields for safety
+                for k, v in row_dict.items():
+                    if v is None:
+                        row_dict[k] = 0.0 if k in ["temp", "humidity", "pressure", "wind_speed", "battery_level", "signal_strength", "latency_ms", "packet_loss_rate"] else ""
+                telemetry.append(row_dict)
+    except Exception as e:
+        print(f"Error querying telemetry database: {e}")
         
-    pattern = os.path.join(LOG_DIR, "*_history.csv")
-    for filepath in glob.glob(pattern):
-        filename = os.path.basename(filepath)
-        city = filename.replace("_history.csv", "")
-        try:
-            df = pd.read_csv(filepath)
-            if not df.empty:
-                last_row = df.iloc[-1].to_dict()
-                # Safely clean up any nan fields to prevent Pydantic validation failures
-                for k, v in last_row.items():
-                    if pd.isna(v):
-                        last_row[k] = 0.0 if k in ["temp", "humidity", "pressure", "wind_speed", "battery_level", "signal_strength", "latency_ms", "packet_loss_rate"] else ""
-                last_row["city"] = city
-                telemetry.append(last_row)
-        except Exception as e:
-            print(f"Error reading {filename}: {e}")
-            
     # Sort by node_id alphabetically for consistent order
     telemetry.sort(key=lambda x: x.get("node_id", ""))
     return telemetry

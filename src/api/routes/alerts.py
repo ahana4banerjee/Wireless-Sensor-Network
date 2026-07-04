@@ -15,16 +15,17 @@ LOGS_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "data", "log
 ALERTS_LOG_PATH = os.path.join(LOGS_DIR, "alerts.log")
 DATASET_PATH = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "data", "processed", "wsn_dataset.csv"))
 
+from src.api.database import get_sync_db
+from src.api.models import Telemetry, Alert
+from sqlmodel import select, desc
+
 def check_latest_anomaly(node_id):
-    """Checks the final record of the processed master dataset to see if anomaly is flagged."""
-    if not os.path.exists(DATASET_PATH):
-        return False
+    """Checks the final record of the telemetry table in PostgreSQL to see if anomaly is flagged."""
     try:
-        # Load last 100 rows to quickly check this node
-        df = pd.read_csv(DATASET_PATH)
-        node_df = df[df["node_id"] == node_id]
-        if not node_df.empty:
-            return int(node_df.iloc[-1].get("anomaly_flag", 0)) == 1
+        with get_sync_db() as session:
+            stmt = select(Telemetry.anomaly_flag).where(Telemetry.node_id == node_id).order_by(desc(Telemetry.timestamp)).limit(1)
+            flag = session.execute(stmt).scalar()
+            return flag == 1
     except Exception:
         pass
     return False
@@ -33,7 +34,7 @@ def check_latest_anomaly(node_id):
 def get_alerts(include_history: bool = True, limit: int = 50):
     """
     Returns structured alert objects. Combines real-time dynamic alerts 
-    (from active metrics thresholds) and logged historical alerts.
+    (from active metrics thresholds) and logged historical alerts from the database.
     """
     alerts_list = []
     current_time = time.time()
@@ -119,33 +120,24 @@ def get_alerts(include_history: bool = True, limit: int = 50):
                 timestamp=timestamp
             ))
 
-    # 2. Append Historical Logged Alerts (from backend.py fault_detector logs)
-    if include_history and os.path.exists(ALERTS_LOG_PATH):
+    # 2. Append Historical Logged Alerts from PostgreSQL database
+    if include_history:
         try:
-            history_alerts = []
-            with open(ALERTS_LOG_PATH, "r", encoding="utf-8") as f:
-                # Read lines in reverse to get the latest alerts first
-                lines = f.readlines()
-                for line in reversed(lines):
-                    if len(history_alerts) >= limit:
-                        break
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        alert_data = json.loads(line)
-                        history_alerts.append(AlertResponse(
-                            node_id=str(alert_data.get("node_id", "")),
-                            alert_type=str(alert_data.get("alert_type", "")),
-                            severity=str(alert_data.get("severity", "")),
-                            message=str(alert_data.get("message", "")),
-                            value=float(alert_data.get("value", 0.0)),
-                            timestamp=str(alert_data.get("timestamp", ""))
-                        ))
-                    except (json.JSONDecodeError, ValueError):
-                        continue
-            alerts_list.extend(history_alerts)
+            with get_sync_db() as session:
+                stmt = select(Alert).order_by(desc(Alert.timestamp)).limit(limit)
+                results = session.execute(stmt).scalars().all()
+                history_alerts = []
+                for a in results:
+                    history_alerts.append(AlertResponse(
+                        node_id=a.node_id,
+                        alert_type=a.alert_type,
+                        severity=a.severity,
+                        message=a.message,
+                        value=a.value,
+                        timestamp=a.timestamp.strftime("%a %b %d %H:%M:%S %Y")
+                    ))
+                alerts_list.extend(history_alerts)
         except Exception as e:
-            print(f"Error reading alerts log: {e}")
+            print(f"Error reading alerts from database: {e}")
             
     return alerts_list

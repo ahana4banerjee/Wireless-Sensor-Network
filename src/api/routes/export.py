@@ -114,7 +114,7 @@ def parse_pred_metrics():
     return metrics
 
 def get_dataset_stats():
-    """Gathers raw statistical boundaries and counts directly from wsn_dataset.csv."""
+    """Gathers raw statistical boundaries and counts directly from PostgreSQL telemetry table."""
     stats = {
         "total_records": 0,
         "anomaly_count": 0,
@@ -126,35 +126,44 @@ def get_dataset_stats():
         "loss_min": 0.0, "loss_max": 0.0, "loss_mean": 0.0
     }
     
-    if os.path.exists(DATASET_PATH):
-        try:
-            df = pd.read_csv(DATASET_PATH)
-            stats["total_records"] = len(df)
-            if len(df) > 0:
-                stats["anomaly_count"] = int((df["anomaly_flag"] == 1).sum())
+    try:
+        with get_sync_db() as session:
+            stmt = select(
+                func.count(Telemetry.id),
+                func.sum(Telemetry.anomaly_flag),
+                func.min(Telemetry.temp), func.max(Telemetry.temp), func.avg(Telemetry.temp),
+                func.min(Telemetry.humidity), func.max(Telemetry.humidity), func.avg(Telemetry.humidity),
+                func.min(Telemetry.battery_level), func.max(Telemetry.battery_level), func.avg(Telemetry.battery_level),
+                func.min(Telemetry.latency_ms), func.max(Telemetry.latency_ms), func.avg(Telemetry.latency_ms),
+                func.min(Telemetry.packet_loss_rate), func.max(Telemetry.packet_loss_rate), func.avg(Telemetry.packet_loss_rate)
+            )
+            res = session.execute(stmt).first()
+            if res and res[0] > 0:
+                stats["total_records"] = res[0]
+                stats["anomaly_count"] = int(res[1] or 0)
                 stats["anomaly_percentage"] = round((stats["anomaly_count"] / stats["total_records"]) * 100.0, 2)
                 
-                stats["temp_min"] = round(float(df["temp"].min()), 2)
-                stats["temp_max"] = round(float(df["temp"].max()), 2)
-                stats["temp_mean"] = round(float(df["temp"].mean()), 2)
+                stats["temp_min"] = round(float(res[2] or 0.0), 2)
+                stats["temp_max"] = round(float(res[3] or 0.0), 2)
+                stats["temp_mean"] = round(float(res[4] or 0.0), 2)
                 
-                stats["humidity_min"] = round(float(df["humidity"].min()), 2)
-                stats["humidity_max"] = round(float(df["humidity"].max()), 2)
-                stats["humidity_mean"] = round(float(df["humidity"].mean()), 2)
+                stats["humidity_min"] = round(float(res[5] or 0.0), 2)
+                stats["humidity_max"] = round(float(res[6] or 0.0), 2)
+                stats["humidity_mean"] = round(float(res[7] or 0.0), 2)
                 
-                stats["battery_min"] = round(float(df["battery_level"].min()), 2)
-                stats["battery_max"] = round(float(df["battery_level"].max()), 2)
-                stats["battery_mean"] = round(float(df["battery_level"].mean()), 2)
+                stats["battery_min"] = round(float(res[8] or 0.0), 2)
+                stats["battery_max"] = round(float(res[9] or 0.0), 2)
+                stats["battery_mean"] = round(float(res[10] or 0.0), 2)
                 
-                stats["latency_min"] = round(float(df["latency_ms"].min()), 2)
-                stats["latency_max"] = round(float(df["latency_ms"].max()), 2)
-                stats["latency_mean"] = round(float(df["latency_ms"].mean()), 2)
+                stats["latency_min"] = round(float(res[11] or 0.0), 2)
+                stats["latency_max"] = round(float(res[12] or 0.0), 2)
+                stats["latency_mean"] = round(float(res[13] or 0.0), 2)
                 
-                stats["loss_min"] = round(float(df["packet_loss_rate"].min()), 2)
-                stats["loss_max"] = round(float(df["packet_loss_rate"].max()), 2)
-                stats["loss_mean"] = round(float(df["packet_loss_rate"].mean()), 2)
-        except Exception:
-            pass
+                stats["loss_min"] = round(float(res[14] or 0.0), 2)
+                stats["loss_max"] = round(float(res[15] or 0.0), 2)
+                stats["loss_mean"] = round(float(res[16] or 0.0), 2)
+    except Exception:
+        pass
     return stats
 
 def format_active_alerts():
@@ -165,23 +174,20 @@ def format_active_alerts():
         active_alerts = []
         
     recent_logged = []
-    if os.path.exists(ALERTS_LOG_PATH):
-        try:
-            with open(ALERTS_LOG_PATH, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-                for line in reversed(lines):
-                    if len(recent_logged) >= 5:
-                        break
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        alert = json.loads(line)
-                        recent_logged.append(alert)
-                    except Exception:
-                        continue
-        except Exception:
-            pass
+    try:
+        with get_sync_db() as session:
+            stmt = select(Alert).order_by(desc(Alert.timestamp)).limit(5)
+            results = session.execute(stmt).scalars().all()
+            for a in results:
+                recent_logged.append({
+                    "alert_type": a.alert_type,
+                    "severity": a.severity,
+                    "node_id": a.node_id,
+                    "message": a.message,
+                    "timestamp": a.timestamp.strftime("%Y-%m-%d %H:%M:%S")
+                })
+    except Exception:
+        pass
             
     lines = []
     if active_alerts:
@@ -192,7 +198,7 @@ def format_active_alerts():
         lines.append("No active alerts detected on running simulation nodes.")
         
     if recent_logged:
-        lines.append("\nRecent Logged Alerts History (Log File):")
+        lines.append("\nRecent Logged Alerts History (Database):")
         for alert in recent_logged:
             lines.append(f"  - [{alert.get('alert_type', '')}] ({alert.get('severity', '')}) Node {alert.get('node_id', '')}: {alert.get('message', '')} at {alert.get('timestamp', '')}")
             
@@ -214,88 +220,144 @@ def format_node_status():
 
 @router.get("/export/telemetry")
 def export_telemetry():
-    """Serves the master processed csv wsn_dataset."""
-    if not os.path.exists(DATASET_PATH):
-        raise HTTPException(
-            status_code=404,
-            detail="Unified telemetry dataset not found. Please verify logging merges are executed."
-        )
-    return FileResponse(path=DATASET_PATH, media_type="text/csv", filename="wsn_telemetry_dataset.csv")
+    """Streams the master processed csv telemetry database table on the fly."""
+    def generate():
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow([
+            "timestamp", "unix_ts", "node_id", "condition", "temp", "humidity",
+            "pressure", "wind_speed", "battery_level", "signal_strength",
+            "latency_ms", "packet_loss_rate", "seq_num", "anomaly_flag"
+        ])
+        yield output.getvalue()
+        output.seek(0)
+        output.truncate(0)
+        
+        try:
+            with get_sync_db() as session:
+                # Query in batches to keep memory usage low
+                stmt = select(Telemetry).order_by(Telemetry.timestamp.asc())
+                chunk_size = 1000
+                offset = 0
+                while True:
+                    chunk_stmt = stmt.offset(offset).limit(chunk_size)
+                    results = session.execute(chunk_stmt).scalars().all()
+                    if not results:
+                        break
+                    for t in results:
+                        writer.writerow([
+                            t.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+                            t.unix_ts,
+                            t.node_id,
+                            t.condition,
+                            t.temp or 0.0,
+                            t.humidity or 0.0,
+                            t.pressure or 0.0,
+                            t.wind_speed or 0.0,
+                            t.battery_level or 0.0,
+                            t.signal_strength or 0.0,
+                            t.latency_ms or 0.0,
+                            t.packet_loss_rate or 0.0,
+                            t.seq_num or 0,
+                            t.anomaly_flag
+                        ])
+                    yield output.getvalue()
+                    output.seek(0)
+                    output.truncate(0)
+                    offset += chunk_size
+        except Exception as e:
+            print(f"Error streaming telemetry export: {e}")
+            
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=wsn_telemetry_dataset.csv"}
+    )
 
 @router.get("/export/predictions")
 def export_predictions(type: str = Query(..., description="Target predictive output type to export")):
-    """Serves environmental or network prediction csv dataset logs."""
-    pred_files = {
-        "temp_pred": os.path.join(PREDICTIONS_DIR, "environmental_predictions", "temperature_predictions.csv"),
-        "humidity_pred": os.path.join(PREDICTIONS_DIR, "environmental_predictions", "humidity_predictions.csv"),
-        "battery_pred": os.path.join(PREDICTIONS_DIR, "network_predictions", "gb_battery_predictions.csv"),
-        "latency_pred": os.path.join(PREDICTIONS_DIR, "network_predictions", "gb_latency_predictions.csv"),
-        "packet_loss_pred": os.path.join(PREDICTIONS_DIR, "network_predictions", "gb_packet_loss_predictions.csv")
+    """Streams predictions history from the database as a CSV output."""
+    pred_models = {
+        "temp_pred": "temp_model",
+        "humidity_pred": "humidity_model",
+        "battery_pred": "battery_model",
+        "latency_pred": "latency_model",
+        "packet_loss_pred": "packet_loss_model"
     }
     
-    if type not in pred_files:
+    if type not in pred_models:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid prediction dataset type: '{type}'. Available: {list(pred_files.keys())}"
+            detail=f"Invalid prediction dataset type: '{type}'. Available: {list(pred_models.keys())}"
         )
         
-    file_path = pred_files[type]
-    if not os.path.exists(file_path):
-        raise HTTPException(
-            status_code=404,
-            detail=f"Prediction file for type '{type}' was not found. Please execute predictive training runs."
-        )
+    model_key = pred_models[type]
+    
+    def generate():
+        output = StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["timestamp", "unix_ts", "actual", "predicted"])
+        yield output.getvalue()
+        output.seek(0)
+        output.truncate(0)
         
-    filename = os.path.basename(file_path)
-    return FileResponse(path=file_path, media_type="text/csv", filename=filename)
+        try:
+            with get_sync_db() as session:
+                stmt = select(PredictionsHistory).where(PredictionsHistory.model_key == model_key).order_by(PredictionsHistory.timestamp.asc())
+                results = session.execute(stmt).scalars().all()
+                for r in results:
+                    writer.writerow([
+                        r.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+                        r.unix_ts,
+                        r.actual,
+                        r.predicted
+                    ])
+                yield output.getvalue()
+        except Exception as e:
+            print(f"Error streaming predictions: {e}")
+            
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={type}_export.csv"}
+    )
 
 @router.get("/export/alerts")
 def export_alerts():
-    """Converts JSON lines log of alerts into standard CSV streams on the fly."""
-    if not os.path.exists(ALERTS_LOG_PATH):
-        # Serve header-only CSV if no log exists yet
+    """Converts PostgreSQL database alerts ledger into standard CSV streams on the fly."""
+    def generate():
         output = StringIO()
         writer = csv.writer(output)
-        writer.writerow(["timestamp", "unix_ts", "node_id", "alert_type", "severity", "message", "value"])
+        writer.writerow(["timestamp", "unix_ts", "node_id", "alert_type", "severity", "message", "value", "resolved_at"])
+        yield output.getvalue()
         output.seek(0)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": "attachment; filename=alerts_history_export.csv"}
-        )
+        output.truncate(0)
         
-    try:
-        output = StringIO()
-        writer = csv.writer(output)
-        writer.writerow(["timestamp", "unix_ts", "node_id", "alert_type", "severity", "message", "value"])
-        
-        with open(ALERTS_LOG_PATH, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    alert = json.loads(line)
+        try:
+            with get_sync_db() as session:
+                stmt = select(Alert).order_by(Alert.timestamp.asc())
+                results = session.execute(stmt).scalars().all()
+                for a in results:
+                    res_at = a.resolved_at.strftime("%Y-%m-%d %H:%M:%S") if a.resolved_at else ""
                     writer.writerow([
-                        alert.get("timestamp", ""),
-                        alert.get("unix_ts", 0.0),
-                        alert.get("node_id", ""),
-                        alert.get("alert_type", ""),
-                        alert.get("severity", ""),
-                        alert.get("message", ""),
-                        alert.get("value", 0.0)
+                        a.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+                        a.unix_ts,
+                        a.node_id,
+                        a.alert_type,
+                        a.severity,
+                        a.message,
+                        a.value,
+                        res_at
                     ])
-                except Exception:
-                    continue
-                    
-        output.seek(0)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": "attachment; filename=alerts_history_export.csv"}
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to export alerts database: {e}")
+                yield output.getvalue()
+        except Exception as e:
+            print(f"Error streaming alerts: {e}")
+            
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=alerts_history_export.csv"}
+    )
 
 @router.get("/export/report/anomaly")
 def export_report_anomaly():
