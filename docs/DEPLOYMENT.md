@@ -54,13 +54,31 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Step 2.3: Configure the Client Environment
+### Step 2.3: Setup & Seed local PostgreSQL Database
+1. Make sure your local **PostgreSQL 17** server is running and you have created a database named `wsn`.
+2. Create a `.env` file in the project root directory and add your connection strings:
+   ```env
+   DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/wsn
+   ASYNC_DATABASE_URL=postgresql+asyncpg://postgres:yourpassword@localhost:5432/wsn
+   ```
+3. Run Alembic database migrations to generate the tables:
+   ```bash
+   # Run migrations
+   python -m alembic upgrade head
+   ```
+4. Run the seeding engine to automatically backfill historical telemetry, scaffold digital twins, and pre-train models in your database:
+   ```bash
+   # Run seeding script
+   python src/db/seed.py
+   ```
+
+### Step 2.4: Configure the Client Environment
 Create a local environment override file in the `dashboard` directory to direct React queries to your local FastAPI server:
 ```bash
 echo "VITE_API_URL=http://localhost:8000" > dashboard/.env.local
 ```
 
-### Step 2.4: Install Frontend Node Dependencies
+### Step 2.5: Install Frontend Node Dependencies
 Navigate into the dashboard directory and install package requirements:
 ```bash
 cd dashboard
