@@ -2,6 +2,16 @@
 
 All notable changes to the Intelligent Wireless Sensor Network (WSN) Platform will be documented in this file.
 
+## [2.5.0] - 2026-07-05
+### Added
+- **PostgreSQL 17 Database Migration**: Replaced the flat CSV/JSON local file database storage with a production-grade relational PostgreSQL persistence layer utilizing SQLModel.
+- **Alembic Schema Migrations**: Integrated Alembic for dynamic schema migrations, tracking model versions, and telemetry alterations (added `anomaly_flag` column).
+- **Unified Seeding Engine**: Developed `src/db/seed.py` which truncates tables, imports 2,439 historical records from the legacy master dataset, scaffolds twins, and bootstraps ML models.
+- **REST API Database Integration**: Rewrote FastAPI routes to query, aggregate, and perform operations dynamically against PostgreSQL (e.g. DISTINCT ON node tracking, single-round-trip analytics aggregations, dynamic memory CSV streaming exports).
+- **ML retrains Database Logging**: Overhauled the MLOps retraining manager to log model runs, metrics, and predictions history straight to relational PostgreSQL tables.
+- **Multi-Environment Configurations**: Added dynamic environment switching (`APP_ENV=production`) loading `.env.production` for cloud database testing while keeping standard localhost settings in `.env`.
+- **Render & Vercel Scaling Fixes**: Decreased backend database connection pools to fit Render's free 9-connection limits and added `hostaddr` DNS IPv6 bypass parameters.
+
 ## [2.1.0] - 2026-06-28
 ### Added
 - **Operational Decision Support System (ODSS)**: Evolved model predictions into 72-hour forecasting timelines (Temperature, Humidity, Pressure, Weather Condition, Battery Level, RSSI, Latency, Packet Loss, Health Score).

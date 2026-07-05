@@ -60,13 +60,11 @@ Where each normalized sub-score is bounded between `[0, 100]`:
 *   $$S_{\text{Latency}} = \frac{1500 - \text{latency\_ms}}{1500} \times 100$$
 *   $$S_{\text{Loss}} = 100 - \text{packet\_loss\_rate}$$
 
----
-
 ## 4. Retraining & Promotions Policy
 
 ### 4.1 Retraining Daemon
-The retraining manager (`training_manager.py`) runs every 15 seconds, inspecting the database to evaluate retraining triggers. Retraining triggers only when:
-1.  **New Samples**: At least `500` records have been added to the master dataset `wsn_dataset.csv` since the last run.
+The retraining manager (`training_manager.py`) runs in the background, inspecting the database to evaluate retraining triggers. Retraining triggers only when:
+1.  **New Samples**: At least `500` records have been added to the `telemetry` database table since the last run.
 2.  **Cooldown Cooldown**: At least `24` hours have passed since the last training run.
 
 ### 4.2 Champion Validation Gates
@@ -75,4 +73,4 @@ The candidate is deployed to production only if its validation $R^2$ score is hi
 
 $$R^2_{\text{candidate}} > R^2_{\text{champion}}$$
 
-If validation fails, the candidate is rejected, and version metrics are logged in `models/registry.json`.
+If validation fails, the candidate is rejected, and version metrics and run records are stored in PostgreSQL (`model_metrics` and `training_runs` tables) and backed up in `models/registry.json`.

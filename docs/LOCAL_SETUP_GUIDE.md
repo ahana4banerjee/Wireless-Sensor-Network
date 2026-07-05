@@ -1,45 +1,50 @@
-# Deployment & Local Installation Guide
+# Intelligent WSN Platform — Local Setup Guide
 
-This document provides instructions for compiling, configuring, and deploying the Wireless Sensor Network (WSN) Platform on local development machines and staging instances.
+This document provides step-by-step instructions to configure, initialize, and run the Intelligent Wireless Sensor Network (WSN) Platform on your local development machine.
 
 ---
 
 ## 1. Prerequisites
 
-Before installing the system, ensure the following core tools are available on your host system:
+Before setting up the project, make sure the following applications and runtimes are installed and running:
 
 ### 1.1 Python Runtime
 *   **Version**: Python 3.10 or higher.
-*   Check version:
+*   Verify your installation by running:
     ```bash
     python --version
     ```
 
-### 1.2 Node.js & Package Manager
-*   **Version**: Node.js v18 or higher (LTS recommended) and `npm`.
-*   Check versions:
+### 1.2 Node.js & npm (Frontend Dashboard)
+*   **Version**: Node.js v18 or higher (LTS recommended).
+*   Verify your installation by running:
     ```bash
     node -v
     npm -v
     ```
 
-### 1.3 MQTT Message Broker
+### 1.3 PostgreSQL Database Server
+*   **Version**: PostgreSQL 16 or 17.
+*   **Administration GUI**: [pgAdmin 4](https://www.pgadmin.org/) (highly recommended for local database management).
+*   **Setup**: Ensure the PostgreSQL service is active locally on the default port `5432`.
+
+### 1.4 MQTT Message Broker
 *   The generic firmware and subscribers route messages via a public HiveMQ broker instance: `broker.hivemq.com` on Port `1883`.
-*   **Staging/Production**: For secure deployments, install a local **Eclipse Mosquitto** broker and update the credentials in `configs/settings.json`.
+*   **Optional Local Broker**: For offline testing, you can install an **Eclipse Mosquitto** broker locally and modify the credentials and host inside `configs/settings.json`.
 
 ---
 
 ## 2. Local Installation Steps
 
 ### Step 2.1: Clone the Repository
-Clone the repository and enter the workspace root:
+Clone the repository and navigate into the project workspace:
 ```bash
 git clone https://github.com/your-username/Wireless-Sensor-Network.git
 cd Wireless-Sensor-Network
 ```
 
 ### Step 2.2: Setup Python Virtual Environment
-Initialize and activate a virtual environment, then install dependencies:
+Initialize a clean virtual environment and install all required Python libraries:
 ```bash
 # Create venv
 python -m venv .venv
@@ -50,35 +55,41 @@ python -m venv .venv
 # Activate venv (Linux / macOS)
 source .venv/bin/activate
 
-# Install requirements
+# Install dependencies (includes sqlmodel, alembic, psycopg2-binary, and ml libraries)
 pip install -r requirements.txt
 ```
 
-### Step 2.3: Setup & Seed local PostgreSQL Database
-1. Make sure your local **PostgreSQL 17** server is running and you have created a database named `wsn`.
-2. Create a `.env` file in the project root directory and add your connection strings:
+### Step 2.3: Configure environment variables (`.env`)
+1. Create a file named `.env` in the root folder of the project.
+2. Add your local configuration settings:
    ```env
-   DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/wsn
-   ASYNC_DATABASE_URL=postgresql+asyncpg://postgres:yourpassword@localhost:5432/wsn
+   WEATHER_API_KEY=56f43db560c75cb0f3bee062e6746f26
+   
+   # Synchronous connection URL (used by migration/ingestion scripts)
+   DATABASE_URL="postgresql://postgres:yourpassword@localhost:5432/wsn"
+   
+   # Asynchronous connection URL (required by FastAPI REST router)
+   ASYNC_DATABASE_URL="postgresql+asyncpg://postgres:yourpassword@localhost:5432/wsn"
    ```
-3. Run Alembic database migrations to generate the tables:
-   ```bash
-   # Run migrations
-   python -m alembic upgrade head
-   ```
-4. Run the seeding engine to automatically backfill historical telemetry, scaffold digital twins, and pre-train models in your database:
-   ```bash
-   # Run seeding script
-   python src/db/seed.py
-   ```
+   *Replace `yourpassword` with the actual password of your local `postgres` user.*
 
-### Step 2.4: Configure the Client Environment
-Create a local environment override file in the `dashboard` directory to direct React queries to your local FastAPI server:
+### Step 2.4: Run Database Migrations & Seeding
+Apply the schema migrations to create the tables in your local database, then populate it with historical data:
+```bash
+# 1. Apply Alembic schema migrations
+python -m alembic upgrade head
+
+# 2. Run the seeding engine (backfills 2,439 telemetry records, twins, and pre-trains models)
+python src/db/seed.py
+```
+
+### Step 2.5: Configure Frontend Environment
+Create a local override file in the `dashboard` directory to direct React queries to your local FastAPI server:
 ```bash
 echo "VITE_API_URL=http://localhost:8000" > dashboard/.env.local
 ```
 
-### Step 2.5: Install Frontend Node Dependencies
+### Step 2.6: Install Frontend Dependencies
 Navigate into the dashboard directory and install package requirements:
 ```bash
 cd dashboard
@@ -90,47 +101,31 @@ cd ..
 
 ## 3. Running System Services
 
-To start the complete platform, run the following three backend services and the Vite frontend server:
+To run the complete simulation system locally, open four separate terminal windows (make sure your Python virtual environment is active in the first three) and execute the following commands:
 
-### Terminal 1: Ingestion Subscriber & Watchdog
-Responsible for subscribing to MQTT telemetry and heartbeats, calculating transmission latency, and updating digital twin states:
+### Terminal 1: Ingestion Subscriber & Watchdog Daemon
+Subscribes to MQTT telemetry and heartbeats, calculates transmission latency, performs anomaly detection, and updates digital twin states in PostgreSQL:
 ```bash
-.venv\Scripts\python src/backend.py
+python src/backend.py
 ```
 
-### Terminal 2: ML Continuous retraining Daemon
-Runs a lightweight loop checking sample growth and cooldown limits to retrain regression models in the background:
+### Terminal 2: ML Continuous Retraining Daemon
+Monitors the database for sample size changes and schedules background retrains for environmental forecasting models:
 ```bash
-.venv\Scripts\python src/ml/training_manager.py
+python src/ml/training_manager.py
 ```
 
 ### Terminal 3: FastAPI REST Server Gateway
-Launches the FastAPI endpoints on port 8000:
+Serves REST API routes for the frontend dashboard:
 ```bash
-.venv\Scripts\python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload
+python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### Terminal 4: Renders Dashboard Server (Vite)
-Builds and serves the React dashboard SPA on port 5173:
+### Terminal 4: React Dashboard Development Server
+Serves the React dashboard interface:
 ```bash
 cd dashboard
 npm run dev
 ```
 
 Open your browser and navigate to `http://localhost:5173` to explore the dashboard.
-
----
-
-## 4. Production Deployment
-
-To host this project on cloud platforms like **Render**, **Heroku**, or **AWS**:
-
-### 4.1 Procfile Configuration
-The repository includes a root `Procfile` configured to bind FastAPI and uvicorn servers to the cloud host's default dynamic `$PORT`:
-```text
-web: uvicorn src.api.main:app --host 0.0.0.0 --port $PORT
-```
-
-### 4.2 Environmental Flags
-On your cloud configuration page, set the following environment variables:
-*   `DEMO_MODE=True`: Enables the stateless modulo-clock history replayer to serve coordinates and charts without requiring active background MQTT daemons.

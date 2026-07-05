@@ -1,6 +1,6 @@
 # System Architecture & Technical Specifications
 
-This document defines the architectural blueprint, data flow designs, sequence interactions, and communication schemas of the Intelligent Wireless Sensor Network (WSN) Platform.
+This document defines the architectural blueprint, data flow designs, sequence interactions, database schemas, and communication protocols of the Intelligent Wireless Sensor Network (WSN) Platform.
 
 ---
 
@@ -29,11 +29,11 @@ The platform enforces a decoupled, service-oriented architecture. Only the telem
 │                      3. INGESTION & DATA LAYER                         │
 │  - backend.py daemon subscribing to broker queues                      │
 │  - Watchdog timers tracking check-in delays                            │
-│  - CSV database (wsn_dataset.csv) and city log files                   │
-│  - Digital Twin shared state (twins_state.json)                        │
+│  - PostgreSQL 17 relational database persistence (SQLModel / Alembic)  │
+│  - Persistent Digital Twin layer synced to the digital_twins DB table  │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
-                                    ▼ Thread-safe Atomic JSON Bridge
+                                    ▼ SQL / SQLAlchemy Engine
 ┌────────────────────────────────────────────────────────────────────────┐
 │                 4. REST GATEWAY & MLOPS RETRAINING                     │
 │  - FastAPI REST Gateway (Uvicorn web host)                             │
@@ -55,30 +55,113 @@ The platform enforces a decoupled, service-oriented architecture. Only the telem
 
 ### 2.1 Node Registry
 *   **Location**: `configs/nodes_registry.json`
-*   **Role**: Serves as the fleet directory. Maps hardware MAC addresses to geographical locations (cities), lat/lon coordinates, and sensor types.
+*   **Role**: Serves as the fleet directory. Maps hardware MAC addresses to geographical locations (cities), coordinates, and sensor configurations.
 *   **Decoupling Rationale**: Firmware does not know its city or coordinates; it simply reads its eFuse MAC and publishes it. The backend maps the MAC to the location on packet arrival.
 
 ### 2.2 Generic Firmware
 *   **Location**: `firmware/`
-*   **Role**: Written in embedded C++. Instantiates DHT22 and BMP180 sensor components, connects to Wi-Fi, synchronizes time via NTP, parses configurations via MQTT, and publishes JSON telemetry packets.
+*   **Role**: Written in embedded C++. Instantiates DHT22 and BMP180 sensor components, connects to Wi-Fi, synchronizes time via NTP, parses configurations via MQTT, and publishes JSON telemetry packages.
 
 ### 2.3 Ingestor Backend & Watchdog
 *   **Location**: `src/backend.py`
-*   **Role**: Subscribes to the MQTT broker, parses telemetry JSON structures, appends readings to database log files, monitors node heartbeats, and flags timeout timeouts (watchdog thresholds).
+*   **Role**: Subscribes to the MQTT broker, parses telemetry JSON structures, inserts records into the `telemetry` table in PostgreSQL, monitors node heartbeats, and flags timeout states via watchdog thresholds.
 
 ### 2.4 Digital Twin Manager
-*   **Location**: `src/utils/digital_twin_manager.py` (Snapshots saved to `data/twins/twins_state.json`)
-*   **Role**: Thread-safe in-memory twin engine. Translates asynchronous MQTT packets into a static JSON file store, enabling FastAPI processes to read live states without database contention.
+*   **Location**: `src/utils/digital_twin_manager.py` (Persisted to the `digital_twins` PostgreSQL table)
+*   **Role**: Thread-safe database-backed twin engine. Translates asynchronous MQTT packets into twin models, storing coordinates, statuses, merged sensor configurations, and communication parameters as JSONB attributes.
 
 ### 2.5 ML Retraining Manager
-*   **Location**: `src/ml/training_manager.py` (Registry maintained in `models/registry.json`)
-*   **Role**: MLOps continuous learning coordinator. Runs as a background daemon, monitors dataset sizes, and runs retraining pipelines when trigger thresholds are met.
+*   **Location**: `src/ml/training_manager.py`
+*   **Role**: MLOps continuous learning coordinator. Runs as a background daemon, monitors database sample sizes, and triggers validation-gated retraining runs, logging metrics and predictions history straight to PostgreSQL.
 
 ---
 
-## 3. Communication Flows & Schema
+## 3. Database Schema Blueprint
 
-### 3.1 MQTT Telemetry Schema (`wsn_ahana_2026/<node_id>/data`)
+The persistence layer is managed using **SQLModel** (built on SQLAlchemy and Pydantic) and schema evolutions are tracked using **Alembic**.
+
+```mermaid
+erDiagram
+    digital_twins {
+        string node_id PK
+        string location
+        string status
+        datetime last_seen
+        float latitude
+        float longitude
+        jsonb sensor_values
+        jsonb network_metrics
+        float health_score
+        datetime updated_at
+    }
+    telemetry {
+        int id PK
+        datetime timestamp
+        float unix_ts
+        string node_id
+        float temperature
+        float humidity
+        float pressure
+        float wind_speed
+        float battery_level
+        float signal_strength
+        float latency_ms
+        float packet_loss_rate
+        int anomaly_flag
+    }
+    alerts {
+        int id PK
+        datetime timestamp
+        float unix_ts
+        string node_id
+        string alert_type
+        string severity
+        string message
+        float value
+        datetime resolved_at
+    }
+    model_registry {
+        string model_key PK
+        string active_version
+        string description
+        datetime updated_at
+    }
+    training_runs {
+        int run_id PK
+        string model_key FK
+        string version
+        datetime created_at
+        int dataset_size
+        string algorithm
+        string status
+        string file_path
+    }
+    model_metrics {
+        int id PK
+        int run_id FK
+        string metric_name
+        float metric_value
+    }
+    predictions_history {
+        int id PK
+        datetime timestamp
+        float unix_ts
+        string node_id
+        string model_key FK
+        float actual
+        float predicted
+    }
+
+    model_registry ||--o{ training_runs : "has"
+    training_runs ||--o{ model_metrics : "logs"
+    model_registry ||--o{ predictions_history : "records"
+```
+
+---
+
+## 4. Communication Flows & Schema
+
+### 4.1 MQTT Telemetry Schema (`wsn_ahana_2026/<node_id>/data`)
 Nodes publish telemetry packages containing ambient weather and network diagnostics:
 ```json
 {
@@ -94,7 +177,7 @@ Nodes publish telemetry packages containing ambient weather and network diagnost
 }
 ```
 
-### 3.2 MQTT Status Heartbeat Schema (`wsn_ahana_2026/<node_id>/status`)
+### 4.2 MQTT Status Heartbeat Schema (`wsn_ahana_2026/<node_id>/status`)
 Nodes publish status notifications every 20 seconds:
 ```json
 {
@@ -106,7 +189,7 @@ Nodes publish status notifications every 20 seconds:
 
 ---
 
-## 4. Digital Twin Lifecycle
+## 5. Digital Twin Lifecycle
 
 The twin transitions between state flags based on packet intervals:
 
@@ -121,25 +204,25 @@ stateDiagram-v2
 
 ---
 
-## 5. Machine Learning & Forecasting Pipelines
+## 6. Machine Learning & Forecasting Pipelines
 
-### 5.1 Continuous Retraining Pipeline
+### 6.1 Continuous Retraining Pipeline
 Retraining is validation-gated. A candidate model is promoted to active champion only if it proves superior accuracy.
 
 ```mermaid
 graph TD
     A[training_manager.py Daemon] --> B{retraining conditions met?}
     B -- No --> C[Wait 15s / Skip]
-    B -- Yes (samples >= 500 & cooldown >= 24h) --> D[Train Candidate Model on 80% Fold]
+    B -- Yes (DB count >= min_samples) --> D[Train Candidate Model on 80% Fold]
     D --> E[Evaluate Champion vs Candidate on 20% validation fold]
     E --> F{R² Candidate > R² Champion?}
     F -- No --> G[Reject Candidate / Status: REJECTED]
     F -- Yes --> H[Promote Candidate / Status: ACTIVE]
-    H --> I[Overwrite canonical model.pkl]
-    I --> J[Write validation run metrics to registry.json]
+    H --> I[Overwrite canonical model.pkl file]
+    I --> J[Insert TrainingRun, ModelMetrics, and PredictionsHistory to DB]
 ```
 
-### 5.2 Prediction & Operational Decision Support Flow
+### 6.2 Prediction & Operational Decision Support Flow
 The system processes forecasts autoregressively, feeding environmental and network projections into a deterministic decision engine.
 
 ```mermaid
@@ -170,7 +253,7 @@ sequenceDiagram
 
 ---
 
-## 6. Sequence Diagram: Live Data Ingestion
+## 7. Sequence Diagram: Live Data Ingestion
 
 ```mermaid
 sequenceDiagram
@@ -178,27 +261,16 @@ sequenceDiagram
     participant Node as Simulated ESP32 (Wokwi)
     participant Broker as MQTT Broker (broker.hivemq.com)
     participant Ingest as Subscriber (backend.py)
-    participant Twin as Digital Twin (twins_state.json)
-    participant Database as CSV DB (wsn_dataset.csv)
+    participant Database as PostgreSQL Database
     
     Node->>Broker: Publish status check-in (ONLINE)
     Broker->>Ingest: Trigger on_message (status topic)
-    Ingest->>Twin: Set state.status = "ONLINE" (Atomic Swap)
+    Ingest->>Database: Upsert digital_twins state.status = "ONLINE"
     
     Node->>Broker: Publish telemetry JSON (data topic)
     Broker->>Ingest: Trigger on_message (data topic)
     Ingest->>Ingest: Calculate latency_ms (arrival_time - unix_ts)
     Ingest->>Ingest: Check sequence gaps (packet loss rate)
-    Ingest->>Database: Append row to history logs & master CSV
-    Ingest->>Twin: Update twin metrics & health (Atomic Swap)
+    Ingest->>Database: Insert row to telemetry table
+    Ingest->>Database: Update digital_twins metrics & health score
 ```
-
----
-
-## 7. Deployment Configuration
-
-The WSN platform operates as a hybrid stack containing local nodes, public routing buses, backend daemons, and client dashboards.
-
-*   **Local Node Simulation**: C++ sketches run in browser sandboxes, communicating via virtual gateway access points.
-*   **REST API Host**: Python environments running Uvicorn. Exposes REST gateways and hosts model serializations.
-*   **NOC Frontend**: Vite single-page application served over local dev interfaces.
