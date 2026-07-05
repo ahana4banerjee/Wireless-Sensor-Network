@@ -19,8 +19,8 @@ if not ASYNC_DATABASE_URL:
 # Asynchronous Database Configuration (FastAPI REST Routes)
 async_engine = create_async_engine(
     ASYNC_DATABASE_URL,
-    pool_size=20,
-    max_overflow=10,
+    pool_size=3,
+    max_overflow=2,
     pool_pre_ping=True
 )
 
@@ -33,8 +33,8 @@ AsyncSessionLocal = sessionmaker(
 # Synchronous Database Configuration (backend.py Ingestor & training_manager.py)
 sync_engine = create_engine(
     DATABASE_URL,
-    pool_size=10,
-    max_overflow=5,
+    pool_size=2,
+    max_overflow=1,
     pool_pre_ping=True
 )
 
