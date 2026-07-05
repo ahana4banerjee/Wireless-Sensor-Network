@@ -8,7 +8,8 @@ from sqlalchemy import pool
 from alembic import context
 
 # Load environment variables
-load_dotenv()
+env_file = ".env.production" if os.getenv("APP_ENV") == "production" else ".env"
+load_dotenv(dotenv_path=env_file)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

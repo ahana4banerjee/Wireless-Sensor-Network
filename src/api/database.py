@@ -4,8 +4,9 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import create_engine, Session
 
-# Load environment variables from .env
-load_dotenv()
+# Load environment variables from .env based on APP_ENV
+env_file = ".env.production" if os.getenv("APP_ENV") == "production" else ".env"
+load_dotenv(dotenv_path=env_file)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 ASYNC_DATABASE_URL = os.getenv("ASYNC_DATABASE_URL")
