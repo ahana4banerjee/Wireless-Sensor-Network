@@ -21,8 +21,12 @@ from utils.digital_twin_manager import twin_manager
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "..", "configs", "settings.json")
 
-BROKER = "localhost"
-PORT = 1883
+# Support environment overrides for container environments
+BROKER = os.getenv("MQTT_BROKER_HOST", "localhost")
+try:
+    PORT = int(os.getenv("MQTT_BROKER_PORT", 1883))
+except ValueError:
+    PORT = 1883
 BASE_TOPIC = "wsn"
 
 if os.path.exists(CONFIG_PATH):
@@ -30,8 +34,10 @@ if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, "r") as f:
             config = json.load(f)
             mqtt_config = config.get("mqtt", {})
-            BROKER = mqtt_config.get("broker", BROKER)
-            PORT = mqtt_config.get("port", PORT)
+            if "MQTT_BROKER_HOST" not in os.environ:
+                BROKER = mqtt_config.get("broker", BROKER)
+            if "MQTT_BROKER_PORT" not in os.environ:
+                PORT = int(mqtt_config.get("port", PORT))
             BASE_TOPIC = mqtt_config.get("base_topic", BASE_TOPIC)
     except Exception as e:
         print(f"Error reading settings.json: {e}")

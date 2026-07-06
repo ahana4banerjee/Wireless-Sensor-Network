@@ -1,0 +1,101 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Database Service
+  db-pg:
+    image: postgres:17-alpine
+    container_name: db-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: wsn
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - wsn-network
+
+  # 2. Local Mosquitto MQTT Broker
+  mqtt-broker:
+    image: eclipse-mosquitto:latest
+    container_name: wsn-mqtt-broker
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+    networks:
+      - wsn-network
+
+  # 3. FastAPI REST Service Gateway
+  api-fastapi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: api-fastapi
+    command: uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db-pg:5432/wsn
+      - ASYNC_DATABASE_URL=postgresql+asyncpg://postgres:password@db-pg:5432/wsn
+    volumes:
+      - ./models:/app/models
+    depends_on:
+      - db-pg
+    networks:
+      - wsn-network
+
+  # 4. MQTT Ingestion Daemon
+  backend-ing:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: backend-ing
+    command: python src/backend.py
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db-pg:5432/wsn
+      - ASYNC_DATABASE_URL=postgresql+asyncpg://postgres:password@db-pg:5432/wsn
+      - MQTT_BROKER_HOST=mqtt-broker
+    depends_on:
+      - db-pg
+      - mqtt-broker
+    networks:
+      - wsn-network
+
+  # 5. ML Continuous Retraining Scheduler
+  ml-retrain:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ml-retrain
+    command: python src/ml/training_manager.py
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db-pg:5432/wsn
+      - ASYNC_DATABASE_URL=postgresql+asyncpg://postgres:password@db-pg:5432/wsn
+    volumes:
+      - ./models:/app/models
+    depends_on:
+      - db-pg
+    networks:
+      - wsn-network
+
+  # 6. React Nginx Frontend Host
+  web-nginx:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: web-nginx
+    ports:
+      - "80:80"
+    depends_on:
+      - api-fastapi
+    networks:
+      - wsn-network
+
+volumes:
+  pgdata:
+
+networks:
+  wsn-network:
+    driver: bridge
