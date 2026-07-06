@@ -1,96 +1,95 @@
 # PRODUCTION_CONTEXT — Cloud Deployment Reference Manual
 
-This document records the exact configurations, architecture, and learnings derived from deploying the Intelligent WSN Platform into production cloud environments.
+This document records the configurations, hosting specifications, operational limits, and continuous productionization roadmap of the Intelligent WSN Platform.
 
 ---
 
-## 1. Cloud Architecture Blueprint
+## 1. Cloud Architecture Topology
 
-The platform is split into a modern decoupled deployment topology:
-1.  **Frontend Dashboard**: Hosted on **Vercel** as a stateless static-site Single Page Application (SPA).
-2.  **API Gateway Backend**: Hosted on **Render** as a Python FastAPI Web Service.
-3.  **Database Layer**: Hosted on **Render PostgreSQL**.
-4.  **Ingestion/Watchdog Daemon**: Runs either as a background service on Render or is mocked via a stateless `DEMO_MODE` playback controller.
+The production infrastructure uses a decoupled, serverless-first layout:
+1.  **Frontend Dashboard**: Deployed on **Vercel** as a static Single Page Application (SPA).
+2.  **REST API Service**: Deployed on **Render** as a Python FastAPI Web Service.
+3.  **Database Instance**: Deployed on **Render PostgreSQL 17** (co-located in the same region).
+4.  **Persistent Background Ingestors** (Roadmap): Deployed as non-sleeping **Render Background Workers**.
 
 ```mermaid
 graph TD
-    V[Vercel Frontend] -->|HTTPS REST Request| R[Render FastAPI Service]
-    R -->|Private Internal Connection| RP[Render PostgreSQL]
-    D[Local Machine / CI] -->|Public External Connection| RP
-    N[Generic ESP32/Wokwi Sim] -->|MQTT| MQ[HiveMQ Message Broker]
-    B[backend.py Daemon] -->|MQTT Subscribe| MQ
-    B -->|Ingest Telemetry| RP
+    %% Main Client View
+    Client["Dashboard UI (Vercel)"] -->|"REST Queries (HTTPS)"| API["FastAPI REST Service (Render)"]
+    
+    %% MQTT Pipeline
+    ESP32["ESP32 Simulated Client"] -->|"MQTT (Port 1883)"| HiveMQ["HiveMQ Managed Broker"]
+    HiveMQ -->|Subscribe (TLS)| Ingest_Worker["MQTT Ingestor Worker (Render Background Worker)"]
+    
+    %% DB Writes
+    Ingest_Worker -->|Write Telemetry & Twins| DB["Render PostgreSQL 17"]
+    API -->|Read/Write (Private SSL Connection)| DB
+    
+    %% MLOps Loop
+    Retrain_Worker["ML Retrainer Worker (Render Background Worker)"] -->|Read/Write Run History & Metrics| DB
 ```
 
 ---
 
-## 2. Render Deployment Details (FastAPI & PostgreSQL)
+## 2. Active Deployments & Implementation Milestones
 
-### 2.1 Render PostgreSQL Settings
-Render provides two distinct connection URLs for its databases:
-1.  **Internal Connection String** (e.g., `postgres://user:pass@dpg-xxx-a/wsn`): 
-    *   **Usage**: Must be used inside the **Render FastAPI** configuration panel. 
-    *   **Reason**: Internal network traffic is 100% free and avoids public internet routing lag.
-2.  **External Connection String** (e.g., `postgres://user:pass@dpg-xxx.oregon-postgres.render.com/wsn`):
-    *   **Usage**: Used in your local environment **`.env.production`** file.
-    *   **Reason**: Allows you to connect to the database from your local machine to run migrations and seed scripts.
+### 2.1 React Frontend (Vercel)
+*   **Hosting**: Served via Vercel’s global Edge Network CDN.
+*   **Environment Variable**: `VITE_API_URL` is set to the Render FastAPI domain.
+*   **Demo Mode Fallback**: When the background MQTT subscriber is offline (telemetry is not being actively updated in the database), the React app falls back to **Demo Mode** (`DEMO_MODE=True`). This runs a modulo-clock playback to keep forecast charts, maps, and watchdogs fully functional for portfolios.
 
-### 2.2 Connection Exhaustion Bottleneck (Render Free Tier)
-> [!IMPORTANT]
-> The **Render Free Tier PostgreSQL** limits databases to a maximum of **9 concurrent connections**.
-> If this limit is exceeded, Render will instantly terminate any new connection attempts, causing `psycopg2.OperationalError: SSL connection has been closed unexpectedly`.
+### 2.2 REST API Backend (Render Web Service)
+*   **Hosting**: Running as a managed web service on Render.
+*   **Model Serving**: Serialized model files (`models/*.pkl`) are loaded into memory by the FastAPI application on startup. Prediction and forecast requests are processed in-memory during API calls, eliminating the need for a standalone model hosting microservice.
 
-#### Mitigations Implemented:
-- **Optimized Pool Sizes**: In `src/api/database.py`, pool limits have been minimized for production hosts:
-  *   FastAPI Async pool: `pool_size=3`, `max_overflow=2` (maximum 5 connections)
-  *   Synchronous pool: `pool_size=2`, `max_overflow=1` (maximum 3 connections)
-  *   Total max backend connections = 8, leaving 1 slot open for external seeding/migrations.
-- **Worker Scaling Warning**: Running multiple Uvicorn worker processes (e.g., `--workers 4`) multiplies connection pools per worker, exceeding the 9-connection limit immediately. Keep backend configurations restricted to a single worker in the Render start command:
-  ```bash
-  uvicorn src.api.main:app --host 0.0.0.0 --port $PORT --workers 1
+### 2.3 Database Store (Render PostgreSQL)
+*   **Hosting**: Managed PostgreSQL 17 instance on Render.
+*   **Free-Tier Limit (9-Connection Bottleneck)**: Render’s free tier limits database access to **9 concurrent connections**. Exceeding this limit drops connections with `SSL connection has been closed unexpectedly`.
+*   **Mitigation Settings**:
+    *   `src/api/database.py` enforces tight pool limits: async engine (`pool_size=3`, `max_overflow=2`), sync engine (`pool_size=2`, `max_overflow=1`).
+    *   **Worker Constraints**: Web services are locked to `--workers 1` to prevent multiple workers from duplicating pool boundaries.
+    *   **Manual Upgrades / Seeding**: To run Alembic migrations (`alembic upgrade head`) or database seed scripts (`seed.py`) locally, developers must temporarily **Suspend** the Render FastAPI web service to clear connection counts.
+- **Windows IPv6 SNI Bypass**: Windows DNS routes database requests via IPv6, which is dropped by Render. To bypass this, `.env.production` maps the direct IPv4 IP address `35.227.164.209` using the `hostaddr` parameter while sending standard SNI headers.
+  ```env
+  DATABASE_URL="postgresql://wsn_user:pass@dpg-xxx.oregon-postgres.render.com/wsn?sslmode=require&hostaddr=35.227.164.209"
   ```
-- **Temporary Suspension Fix**: To run migrations (`alembic upgrade head`) or seed the database (`seed.py`) from your local terminal against Render, **suspend** the Render FastAPI Web Service temporarily. This releases all connections to `0`, allowing your local scripts to connect. Resume the service once done.
 
-### 2.3 Windows IPv6 & SNI Bypass
-When connecting to Render databases from a local Windows environment, DNS sometimes prioritizes IPv6. Render databases do not support raw IPv6 ingress, resulting in dropped connections. However, resolving to the IPv4 address directly causes Render's load balancer to throw `FATAL: No SNI information found`.
+---
 
-#### The Solution:
-Specify both the hostname (for SNI/SSL verification) and the `hostaddr` query parameter (forcing the client to connect via IPv4) in `.env.production`:
-```env
-DATABASE_URL="postgresql://user:password@dpg-xxxx.oregon-postgres.render.com/wsn?sslmode=require&hostaddr=35.227.164.209"
+## 3. Remaining Phase 2.5 Productionization Milestones
+
+To complete the productionization of Phase 2.5, three successive milestones will be implemented:
+
+### Milestone 1: Live Telemetry Ingestion (Render Background Workers)
+*   **Objective**: Eliminate the "Demo Mode" fallback and make the dashboard fully live.
+*   **Implementation**: Deploy two persistent Render Background Workers:
+    1.  **MQTT Subscriber Worker (`src/backend.py`)**: Continuously subscribes to HiveMQ broker streams, parses incoming telemetry JSONs, processes watchdog states, and writes records directly to the `telemetry` database table.
+    2.  **ML retraining Worker (`src/ml/training_manager.py`)**: Runs background training cycles when database sample sizes grow, validating and deploying model pickles.
+*   **Result**: The frontend automatically displays live WSN feeds as database tables update in real time.
+
+### Milestone 2: Containerization (Docker)
+*   **Objective**: Ensure developer reproducibility and deployment portability.
+*   **Implementation**: Package the application into five container services using Docker Compose:
+    *   `web-nginx` (React static host), `api-fastapi` (FastAPI app), `backend-ing` (MQTT subscriber), `ml-retrain` (ML retraining manager), and `db-pg` (PostgreSQL 17).
+*   **Storage and Volumes**: Set up `pgdata` for database persistence and `model_share` for instant model pickle sharing.
+*   **Local vs. Production Broker**: Local development will run a Mosquitto container (`mqtt-broker`) for offline MQTT testing, while production cloud environments will continue to use the managed, secure **HiveMQ Cloud** service.
+
+### Milestone 3: Continuous Integration (CI)
+*   **Objective**: Automate code quality checks and deployment readiness.
+*   **Implementation**: Configure **GitHub Actions** workflows to run:
+    *   Python linting (Flake8) and React ESLint verification.
+    *   Automated unit tests.
+    *   Temporary PostgreSQL container boots to run and verify Alembic migrations (`alembic upgrade head`).
+    *   Docker image compilation checks.
+*   **Note**: CD (automated deployment) is outside the scope of Phase 2.5 and remains a future target.
+
+---
+
+## 4. Phase 2.5 Milestone Roadmap
+
+The sequential execution milestones for Phase 2.5 are planned as follows:
+
+```text
+✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ Render Background Workers ➔ Docker Containerization ➔ CI Pipeline ➔ Project Freeze
 ```
-*(Where `35.227.164.209` is the resolved IPv4 address of your Render database host).*
-
-### 2.4 Recommended Upgrade: Neon.tech PostgreSQL
-To bypass the connection limits and IPv6 bugs entirely, host the database on **Neon** (`https://neon.tech`):
-- Neon's Free Tier supports up to **100 concurrent connections**.
-- Serverless scaling handles concurrent queries and migrations seamlessly.
-- Simply paste the Neon connection string in the Render environment variables.
-
----
-
-## 3. Vercel Deployment Details (Frontend)
-
-The frontend is hosted on Vercel as a stateless single-page application.
-
-### 3.1 Vercel Environment Variables
-Add a single environment override file in Vercel to redirect all queries to the Render Web Service:
-*   `VITE_API_URL`: Set this to your Render web service URL (e.g. `https://wsn-api.onrender.com`).
-
-### 3.2 Vercel Demo Mode (`DEMO_MODE=True`)
-Since the public MQTT broker is only active during active simulation runs, we enabled **Demo Mode** on Vercel. 
-*   When Render's backend settings detect `DEMO_MODE=True` or `demo_mode: true` in `configs/settings.json`, it dynamically streams historical telemetry records modulo-clock indexed to system time.
-*   This keeps the dashboard maps, trends, forecasts, and watchdog components fully alive, animated, and operational for portfolios and evaluations without active MQTT simulators.
-
----
-
-## 4. Render FastAPI Gateway Environment Configuration
-
-Set these Environment Variables in your Render Web Service dashboard:
-
-| Variable | Value | Purpose |
-| :--- | :--- | :--- |
-| `DEMO_MODE` | `True` | Forces stateless mock playback loops to keep frontend charts active. |
-| `DATABASE_URL` | `postgres://user:pass@dpg-xxx-a/wsn` | Render internal database connection string (FastAPI CRUD). |
-| `ASYNC_DATABASE_URL` | `postgresql+asyncpg://user:pass@dpg-xxx-a/wsn` | Render async connection string (REST route handlers). |
-| `PYTHON_VERSION` | `3.10.x` | Forces Render to compile using the target Python version. |
+*(All milestones are organized sequentially within the boundaries of Phase 2.5 — Productionization & Persistence Layer).*

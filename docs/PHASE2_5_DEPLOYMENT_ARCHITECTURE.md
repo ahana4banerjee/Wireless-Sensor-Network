@@ -1,157 +1,206 @@
-# Phase 2.5 Deployment Architecture Design Document
-**Intelligent Wireless Sensor Network (WSN) Platform**  
-**Role:** Principal IoT Solutions Architect & Database Architect  
-**Status:** Deployed Deployment Blueprint
+# Phase 2.5 — Productionization & Persistence Layer: Deployment Architecture
+
+This document defines the production deployment topology, service interactions, containerization designs, and verification pipelines for the Intelligent Wireless Sensor Network (WSN) Platform. It outlines the current cloud deployment status, the live telemetry ingestion architecture, local containerization boundaries, and the continuous integration workflow.
 
 ---
 
-## 1. Overview
+## 1. Current Cloud Deployment Status
 
-### 1.1 Purpose
-The Intelligent WSN Platform has evolved from a file-based prototype into an enterprise-grade database-backed platform. Phase 2.5 establishes the deployment structures needed to support this transition. This document outlines the physical, containerized, and cloud-deployed layouts for local development and cloud hosting.
-
-### 1.2 Deployment Philosophy
-Our approach to hosting is guided by three principles:
-1.  **Isolation**: System components run in isolated containers/networks, communicating over private network interfaces with minimal exposure to the public internet.
-2.  **Parity**: The local setup mimics the cloud infrastructure, minimizing deployment differences and configuration issues.
-3.  **Portability**: We avoid vendor lock-in by using standard runtime images, container configurations, and database engines. This makes it simple to scale from free cloud tiers to dedicated platforms (like AWS or Azure).
-
----
-
-## 2. Development Environment Setup
-
-For local testing, developers run database and MQTT broker services alongside the local application processes.
-
-```
- [Developer Host Environment]
-       │
-       ├── Local Application Services:
-       │    ├── FastAPI REST Server (localhost:8000)
-       │    ├── Retraining Daemon (training_manager.py)
-       │    └── Wokwi ESP32 Browser Simulator
-       │
-       └── Database & Broker Services:
-            ├── Database: PostgreSQL 17 (localhost:5432)
-            └── Broker: HiveMQ Public Broker / Mosquitto (localhost:1883)
-```
-
-### 2.1 Developer Workflow
-*   **Database**: A local PostgreSQL 17 server runs on port `5432`. Developers use desktop tools (such as pgAdmin 4) to inspect tables.
-*   **MQTT Broker**: Telemetry packets and check-ins are routed via the HiveMQ public broker (`broker.hivemq.com`), allowing the simulated ESP32 boards to publish data globally.
-*   **Application Services**: FastAPI, the background ingestion daemon, and the training manager run as local processes pointing to the database. This speeds up code changes and debugging.
-*   **Migration Verification**: Developers test schema updates locally using Alembic before deploying changes to production databases.
-
----
-
-## 3. Local Deployment Topology
-
-This diagram illustrates the configuration and network connections for local development environments.
+The core services of the platform are fully migrated to a relational model and deployed to cloud hosting providers. The current architecture utilizes managed platform-as-a-service (PaaS) and database-as-a-service (DBaaS) nodes to achieve high availability with zero server management overhead.
 
 ```mermaid
 graph TD
-    %% Local External Ingestion
-    Wokwi_Client["ESP32 Simulated Client (Wokwi HTML5)"] -- "MQTT JSON (Port 1883)" --> Container_Mosquitto["mqtt-broker (Mosquitto/HiveMQ)"]
+    %% User and Edge clients
+    User["Dashboard Client (Web Browser)"]
+    ESP32["Simulated WSN Nodes (Wokwi)"]
+    
+    %% Hosting Boundaries
+    subgraph Vercel_CDN["Vercel Global CDN"]
+        Frontend["React SPA Dashboard (Demo Mode Fallback)"]
+    end
+    
+    subgraph Render_Cloud["Render Cloud Environment"]
+        Backend["FastAPI REST Service (Uvicorn Web Server)"]
+        Database[(Render PostgreSQL 17)]
+    end
+    
+    %% Connections
+    User -->|HTTPS Requests| Frontend
+    Frontend -->|REST API Requests| Backend
+    Backend -->|Internal Private TCP/SSL| Database
+```
 
-    subgraph Development_Local_Stack["Local Application Context"]
-        direction TB
-        
-        %% Service Containers
-        Container_FastAPI["api-fastapi (FastAPI REST Service)"]
-        Container_Ingest["backend-ing (Ingestor Daemon)"]
-        Container_DB["db-pg (PostgreSQL 17)"]
-        Container_ML["ml-retrain (MLOps Scheduler)"]
+### 1.1 Service Layout and Hosting Providers
+*   **Frontend Dashboard (React SPA)**: Hosted on **Vercel** with global CDN caching. The client-side dashboard queries REST endpoints dynamically. When live data streams are unavailable, the dashboard falls back to a stateless "Demo Mode" playback mechanism to simulate telemetry.
+*   **REST API Backend (FastAPI)**: Hosted on **Render** as a Python Web Service. It runs on a managed container instance utilizing a single Uvicorn worker process to maintain tight control over memory usage and connection pools.
+*   **Database Store (PostgreSQL 17)**: Hosted on **Render PostgreSQL**. The database schema is fully managed via SQLAlchemy-based SQLModel representations, and database schema migrations are executed using Alembic.
 
-        %% Persistent Volumes
-        Volume_PG["pgdata (PostgreSQL Tables)"]
-        Volume_ML["models/ (ML Pickle Files)"]
+### 1.2 Model Serving and Forecast Processing
+Machine learning models (comprising Linear Regression and Gradient Boosting estimators) are packaged and stored directly within the backend directory (`models/`).
+*   **Zero-Overhead Inference**: The FastAPI application loads the serialized model pickle files directly into RAM on startup. The API backend performs prediction and forecasting requests dynamically on-the-fly inside the REST routers, eliminating the need for a separate model serving microservice (such as Triton or BentoML).
+*   **Prediction Routing Flow**:
+    1.  The client requests a rolling 72-hour forecast for a specific node (`GET /api/predictions/forecast/{node_id}`).
+    2.  FastAPI queries PostgreSQL to fetch the latest telemetry state for that node to construct lag metrics.
+    3.  The backend passes the lag variables to the in-memory models (`temp_model.pkl`, `humidity_model.pkl`, `gb_battery_model.pkl`, etc.) to predict weather and network metrics.
+    4.  FastAPI aggregates these forecasts, calculates the explainable Network Health Index (NHI), and returns the complete timeseries payload to the React frontend.
 
-        %% Connections
-        Container_DB --- Volume_PG
-        Container_FastAPI --- Volume_ML
-        Container_ML --- Volume_ML
+---
 
-        %% Inter-container networks
-        Container_Ingest -- "Subscribes to MQTT" --> Container_Mosquitto
-        Container_Ingest -- "Writes Telemetry & Twins" --> Container_DB
-        Container_FastAPI -- "Queries Twins & Analytics" --> Container_DB
-        Container_ML -- "Queries Telemetry Records" --> Container_DB
+## 2. Live Telemetry Architecture
+
+To eliminate the need for the frontend "Demo Mode" fallback and make the dashboard fully live, the platform is moving toward a continuous, background-ingested telemetry architecture. This will be implemented by deploying persistent, non-sleeping **Render Background Workers** to run the MQTT subscriber and ML retraining loops.
+
+```mermaid
+graph TD
+    %% Telemetry Stream Flow
+    Node["ESP32 Simulated Client"] -->|"MQTT JSON (Port 1883)"| Broker["HiveMQ Managed MQTT Broker"]
+    
+    subgraph Render_Background_Workers["Render Background Workers (Continuous)"]
+        Worker1["MQTT Ingestor Worker (backend.py)"]
+        Worker2["ML Retrainer Worker (training_manager.py)"]
     end
 
-    %% Client Frontend Access
-    User_Browser["Developer Web Browser"] -- "HTTP GET (Port 5173)" --> React_Vite["React Frontend (Vite)"]
-    React_Vite -- "Proxy/Fetch (Port 8000)" --> Container_FastAPI
-```
-
----
-
-## 4. Cloud Deployment Architecture (Vercel & Render)
-
-This diagram illustrates the active cloud network connections, hosting boundaries, and active component layout deployed in production.
-
-```mermaid
-graph TD
-    %% Public User Boundary
-    User["Dashboard User (Browser)"] -- "HTTPS" --> Vercel_Host["Vercel Frontend Cloud CDN"]
-
-    %% Edge Sensor Boundary
-    ESP32_Edge["Simulated Wokwi ESP32 Node"] -- "MQTT (Port 1883)" --> HiveMQ_Broker["HiveMQ Public Broker"]
-
-    %% Render Cloud Context
-    subgraph Render_Cloud_Services["Render Cloud Hosting (Co-Located Region)"]
-        direction TB
-        REST_Service["FastAPI REST Web Service"]
-        Render_DB["Render PostgreSQL 17 Database"]
+    subgraph Render_Web_Database["Render Core Stack"]
+        Database[(Render PostgreSQL 17)]
+        REST_API["FastAPI REST Service"]
     end
 
-    %% Network Connections
-    HiveMQ_Broker -- "MQTT Sub" --> Ingest_Daemon["Ingestor Daemon (Local/Background)"]
-    Ingest_Daemon -- "Write DB Records" --> Render_DB
-    REST_Service -- "Private Internal Connection (SSL)" --> Render_DB
-    Vercel_Host -- "REST Queries (HTTPS)" --> REST_Service
+    React["React SPA Dashboard (Vercel)"]
+
+    %% Flow Paths
+    Broker -->|Subscribe / TLS| Worker1
+    Worker1 -->|Insert Telemetry & Update Twins| Database
+    Database -->|Query Telemetry| Worker2
+    Worker2 -->|Log Runs, Metrics & Save Models| Database
+    Database -->|Query REST Metrics| REST_API
+    REST_API -->|Stream Live JSON| React
 ```
 
-### 4.1 Deployed Cloud Stack and Quotas
+### 2.1 Background Service Roles
+To process data asynchronously without blocking REST API request-response loops, the background processes are divided into two dedicated workers:
 
-The deployed cloud setup uses free-tier hosting services to run the complete platform:
+#### Worker 1: Ingestion Subscriber (`src/backend.py`)
+*   **Type**: Persistent Background Worker.
+*   **Responsibilities**:
+    *   Maintains an active, secure connection to the managed HiveMQ broker.
+    *   Subscribes to telemetry (`wsn_ahana_2026/+/data`) and status (`wsn_ahana_2026/+/status`) topics.
+    *   Parses incoming JSON payloads, calculates real-time transmission latency, and performs basic format validations.
+    *   Writes telemetry rows directly into the PostgreSQL database.
+    *   Updates the in-memory Digital Twin configurations in the database.
+    *   Monitors heartbeat timing gaps and generates alerts (e.g., node offline warning) if a node exceeds the 45-second communication threshold.
 
-| Component | Deployed Hosting Service | Active Free Tier Quotas | Technical Constraints & Mitigations |
-| :--- | :--- | :--- | :--- |
-| **Database** | **Render PostgreSQL** | 1 GB storage, PostgreSQL 17 instance. | *Constraint*: Strictly limited to **9 concurrent connections**; expires after 90 days. <br>*Mitigation*: Pool sizes optimized in `database.py` (FastAPI: `pool_size=3`, Retrainer: `pool_size=2`). Run local migrations and seed scripts by temporarily **suspending** the Render web service to release connections. |
-| **FastAPI REST API** | **Render.com** | 512 MB RAM, shared CPU, 500 free run-time hours per month. | *Constraint*: Render free web services pause after 15 minutes of inactivity, causing response delays on the first query. <br>*Mitigation*: React client includes fallback loading indicators. Set up a free monitoring cron job (like UptimeRobot) to ping `/api/nodes/active` every 10 minutes. |
-| **Frontend UI** | **Vercel** | Unlimited static site deployments, global CDN. | *Constraint*: Personal use only. <br>*Mitigation*: Configured with `DEMO_MODE=True` environment flag to serve historical database telemetry timelines when background MQTT ingestors are offline. |
-| **MQTT Broker** | **HiveMQ Broker** | Public test broker (`broker.hivemq.com`). | *Constraint*: Public and unencrypted telemetry data. <br>*Mitigation*: Decoupled geographical city mapping inside database Node Registries. Nodes are referenced strictly by anonymized eFuse MAC hardware identifiers. |
+#### Worker 2: MLOps Scheduler (`src/ml/training_manager.py`)
+*   **Type**: Cron-based / Continuous Background Worker.
+*   **Responsibilities**:
+    *   Checks the PostgreSQL database at regular intervals to evaluate retraining conditions (e.g., since the last training run, at least 500 new samples have been collected, and the 24-hour cooldown timer has expired).
+    *   Pulls historical data directly from PostgreSQL to execute the feature engineering pipeline.
+    *   Trains candidate model estimators and evaluates them against the active champion models using validation $R^2$ metrics.
+    *   Promotes the new model by saving the pickled file to the shared directory and logs the execution results, validation scores, and actual-versus-predicted verification timelines directly into the database.
 
-### 4.2 Windows IPv6 and SNI Bypass Setup
-When running migrations and database seeders from local Windows development environments, DNS routes external connections to Render Postgres via IPv6, which is dropped.
-- **Bypass Rule**: Local `.env.production` files bypass this DNS routing issue by defining the direct IPv4 IP address `35.227.164.209` using the `hostaddr` parameter, while preserving the domain name to satisfy Render's Server Name Indication (SNI) routing rules.
-```env
-DATABASE_URL="postgresql://user:password@dpg-xxxx.oregon-postgres.render.com/wsn?sslmode=require&hostaddr=35.227.164.209"
-```
+### 2.2 Transitioning to Live Monitoring
+Once deployed, the background ingestion worker will continuously insert real sensor data into the database. The React client queries these updated tables, removing the need for a stateless Demo Mode. The dashboard will automatically transition to displaying live sensor feeds.
 
 ---
 
-## 5. Scaling and Production Migration Roadmap
+## 3. Containerization Strategy
 
-This roadmap outlines the steps to scale the platform from free-tier development environments to managed enterprise infrastructure.
+To ensure environment consistency between local development and production, the next milestone in Phase 2.5 is containerization. Containerization creates isolated boundaries for each service, removing dependency conflicts and ensuring reproducibility.
 
 ```mermaid
 graph TD
-    %% Local Dev
-    Dev_Stage["Local Dev Stack: Local PostgreSQL 17, local Mosquitto, local React"]
-    
-    %% Free Cloud Phase
-    Free_Cloud_Stage["Deployed Cloud Stack: Render PostgreSQL, Render FastAPI, Vercel UI, HiveMQ"]
-    
-    %% Enterprise Scaling Phase
-    AWS_Production["AWS Production: Amazon RDS, Amazon ECS, AWS S3, Enterprise HiveMQ Cloud"]
+    subgraph Container_Stack["Local Docker Compose Environment"]
+        React_Host["web-nginx (React App Host)"]
+        FastAPI_Host["api-fastapi (FastAPI REST Service)"]
+        Ingest_Daemon["backend-ing (MQTT Ingestor)"]
+        ML_Scheduler["ml-retrain (MLOps Scheduler)"]
+        Postgres_Container["db-pg (PostgreSQL 17 Database)"]
+        Mosquitto_Broker["mqtt-broker (Local Mosquitto Broker)"]
+    end
 
-    %% Transitions
-    Dev_Stage -- "Phase 2.5 Migration" --> Free_Cloud_Stage
-    Free_Cloud_Stage -- "Scale Requirements" --> AWS_Production
+    %% Storage Volumes
+    Volume_DB[(pgdata Volume)] --- Postgres_Container
+    Volume_Models[(model_share Volume)] --- FastAPI_Host
+    Volume_Models --- ML_Scheduler
+
+    %% Communication
+    React_Host -->|REST Requests| FastAPI_Host
+    FastAPI_Host -->|Read Tables| Postgres_Container
+    Ingest_Daemon -->|Write Telemetry| Postgres_Container
+    Ingest_Daemon -->|Read/Write Broker| Mosquitto_Broker
 ```
 
-### 5.1 Scaling to Enterprise Infrastructure (AWS/Azure)
-*   **Database Scaling**: Migrate the Render PostgreSQL database to Amazon RDS for PostgreSQL, enabling Multi-AZ deployment configurations and automated backups.
-*   **Managed Container Services**: Package the FastAPI REST gateway and background ingestion subscriber services into Amazon ECS containers behind Application Load Balancers.
-*   **Enterprise Message Brokers**: Upgrade the public HiveMQ broker to HiveMQ Cloud Cluster, managing device credentials and topic access configurations via TLS.
-*   **Permanent Database Hosting Alternative**: As an intermediate step, migrate database storage to **Neon.tech** (Free Tier), which supports **100 concurrent connections** and eliminates connection exhaustion constraints without requiring manual web service suspensions.
+### 3.1 Container Service Boundaries
+The application is structured into five isolated container boundaries:
+1.  **`web-nginx`**: Serves the compiled static React assets using a lightweight Nginx web server, proxying api queries to the REST gateway.
+2.  **`api-fastapi`**: Hosts the FastAPI backend application.
+3.  **`backend-ing`**: Runs the persistent MQTT ingestion daemon.
+4.  **`ml-retrain`**: Runs the ML training manager as a background scheduler.
+5.  **`db-pg`**: Hosts the local PostgreSQL 17 database instance.
+6.  **`mqtt-broker`** (Development Only): Runs a Mosquitto engine locally, allowing developer nodes to test MQTT transmissions offline.
+
+### 3.2 Volume Mapping and Networking
+*   **Database Persistence (`pgdata`)**: Maps the internal database folder to a named host volume to ensure database states persist when containers restart or rebuild.
+*   **Shared Models Mount (`model_share`)**: A shared volume is mounted between the `ml-retrain` and `api-fastapi` containers. This allows the retraining worker to write newly promoted model pickles directly to a directory that the FastAPI service can read immediately, maintaining hot-reloading configurations.
+*   **Network Isolation**:
+    *   `frontend-network`: Bridges `web-nginx` and `api-fastapi`.
+    *   `backend-network`: Bridges `api-fastapi`, `backend-ing`, `ml-retrain`, and `db-pg`. The database container is kept isolated on this network, preventing direct access from the public host system.
+
+### 3.3 Production Broker Decoupling
+While developers use a local Mosquitto container (`mqtt-broker`) to test telemetry generation offline, production deployments route traffic through **HiveMQ Cloud**.
+*   **Reason**: HiveMQ Cloud is a fully managed, enterprise-grade MQTT broker that provides built-in TLS encryption, connection scaling, and high availability. This removes the operational overhead of securing and scaling a custom broker on cloud hosting containers.
+
+---
+
+## 4. Continuous Integration Pipeline (CI/CD)
+
+The reliability and stability of code updates are validated automatically through a Continuous Integration (CI) pipeline using **GitHub Actions**.
+
+```mermaid
+graph TD
+    %% CI flow
+    Git["GitHub Push / PR"] --> lint["Code Linting & Formatting (Flake8 / ESLint)"]
+    lint --> dep["Dependency Installation Verification"]
+    dep --> test["Automated Testing Suite"]
+    test --> alembic["Alembic Migration Verification"]
+    alembic --> docker["Docker Build Validation"]
+    docker --> ready["Deployment Readiness Target"]
+```
+
+### 4.1 Automated Validation Stages
+1.  **Code Quality Verification (Linting)**: Analyzes Python scripts (using Flake8) and React components (using ESLint) to ensure code styling compliance.
+2.  **Dependency Checks**: Validates that python packages and frontend node modules install cleanly, checking for conflicting requirements.
+3.  **Automated Testing Suite**: Executes backend unit tests to ensure that forecast engines, math functions, and twin managers function as intended.
+4.  **Alembic Migration Validation**: Boots a temporary PostgreSQL database container in the runner instance, applies the Alembic migration history (`alembic upgrade head`), and verifies that the database schema compiles without errors.
+5.  **Docker Build Verification**: Runs test builds on the Dockerfiles for the API, Ingestion, and UI services to verify that the container images compile successfully.
+
+### 4.2 Deployment Readiness
+This CI pipeline verifies that any commit pushed to the repository compiles, passes quality gates, and is ready for production. Automated deployment (Continuous Delivery) is intentionally outside the scope of Phase 2.5 and can be configured as a subsequent release target.
+
+---
+
+## 5. Final Deployment Roadmap
+
+The productionization roadmap for the persistence layer is structured into five sequential milestones within the scope of Phase 2.5:
+
+```mermaid
+graph LR
+    m1["✔ PostgreSQL Migration<br>(Completed)"] --> m2["✔ Cloud Deployment & Seeding<br>(Completed)"]
+    m2 --> m3["Render Background Workers<br>(Active Milestone)"]
+    m3 --> m4["Docker Containerization<br>(Milestone 3)"]
+    m4 --> m5["CI Pipeline Setup<br>(Milestone 4)"]
+    m5 --> m6["Project Freeze<br>(Milestone 5)"]
+    
+    style m1 fill:#4caf50,stroke:#2e7d32,color:#fff
+    style m2 fill:#4caf50,stroke:#2e7d32,color:#fff
+    style m3 fill:#2196f3,stroke:#1565c0,color:#fff
+    style m4 stroke:#757575,stroke-width:2px
+    style m5 stroke:#757575,stroke-width:2px
+    style m6 stroke:#757575,stroke-width:2px
+```
+
+1.  **PostgreSQL Migration (Completed)**: Relational schema creation using SQLModel, Alembic setup, and database router migrations.
+2.  **Cloud Deployment & Seeding (Completed)**: Provisioning Render databases, Vercel frontend setups, and running data-seeding scripts (`seed.py`).
+3.  **Render Background Workers (Next)**: Configuring and deploying persistent Render background worker services to run the MQTT ingestion daemon and retraining loops, transitioning the frontend from Demo Mode to live data feeds.
+4.  **Docker Containerization**: Defining the local container configurations to package the database, API, retrainer, and UI into unified Docker Compose templates.
+5.  **CI Pipeline Setup**: Configuring the GitHub Actions runner workflows to automate tests, migrations, and docker build verifications.
+6.  **Project Freeze**: Compiling the final documentation changes, verifying performance metrics, and freezing the codebase.
