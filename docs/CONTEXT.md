@@ -110,3 +110,5 @@ For deployments (e.g. static Render nodes) where running background MQTT clients
 *   Calculates a virtual clock index using system clock modulo:
     $$\text{tick} = \lfloor\frac{\text{unix\_time}}{\text{polling\_interval}}\rfloor \pmod{\text{dataset\_length}}$$
 *   Serves matching historical rows from log files, overwriting timestamps with the current clock to keep nodes marked as `ONLINE`.
+
+*Note: In Phase 2.5, this Demo Mode is kept active in production cloud deployment (Vercel & Render Web Service) to remain within free hosting tier limits, avoiding the need for paid Render Background Workers.*

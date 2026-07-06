@@ -10,23 +10,13 @@ The production infrastructure uses a decoupled, serverless-first layout:
 1.  **Frontend Dashboard**: Deployed on **Vercel** as a static Single Page Application (SPA).
 2.  **REST API Service**: Deployed on **Render** as a Python FastAPI Web Service.
 3.  **Database Instance**: Deployed on **Render PostgreSQL 17** (co-located in the same region).
-4.  **Persistent Background Ingestors** (Roadmap): Deployed as non-sleeping **Render Background Workers**.
+4.  **Ingestion/Watchdog Daemon**: Disabled in cloud production due to Render free-tier limitations (which charge for persistent background workers). Instead, the system uses the stateless **Demo Mode** fallback to simulate live telemetry.
 
 ```mermaid
 graph TD
     %% Main Client View
     Client["Dashboard UI (Vercel)"] -->|"REST Queries (HTTPS)"| API["FastAPI REST Service (Render)"]
-    
-    %% MQTT Pipeline
-    ESP32["ESP32 Simulated Client"] -->|"MQTT (Port 1883)"| HiveMQ["HiveMQ Managed Broker"]
-    HiveMQ -->|Subscribe (TLS)| Ingest_Worker["MQTT Ingestor Worker (Render Background Worker)"]
-    
-    %% DB Writes
-    Ingest_Worker -->|Write Telemetry & Twins| DB["Render PostgreSQL 17"]
-    API -->|Read/Write (Private SSL Connection)| DB
-    
-    %% MLOps Loop
-    Retrain_Worker["ML Retrainer Worker (Render Background Worker)"] -->|Read/Write Run History & Metrics| DB
+    API -->|Read/Write (Private SSL Connection)| DB["Render PostgreSQL 17"]
 ```
 
 ---
@@ -36,7 +26,7 @@ graph TD
 ### 2.1 React Frontend (Vercel)
 *   **Hosting**: Served via Vercel’s global Edge Network CDN.
 *   **Environment Variable**: `VITE_API_URL` is set to the Render FastAPI domain.
-*   **Demo Mode Fallback**: When the background MQTT subscriber is offline (telemetry is not being actively updated in the database), the React app falls back to **Demo Mode** (`DEMO_MODE=True`). This runs a modulo-clock playback to keep forecast charts, maps, and watchdogs fully functional for portfolios.
+*   **Demo Mode Fallback**: Because persistent MQTT subscribers are not running on the cloud (due to free tier constraints), the React app is configured with **`DEMO_MODE=True`**. This runs a modulo-clock playback to query historical database tables, keeping forecast charts, maps, and watchdogs fully functional.
 
 ### 2.2 REST API Backend (Render Web Service)
 *   **Hosting**: Running as a managed web service on Render.
@@ -58,23 +48,17 @@ graph TD
 
 ## 3. Remaining Phase 2.5 Productionization Milestones
 
-To complete the productionization of Phase 2.5, three successive milestones will be implemented:
+To complete the productionization of Phase 2.5, two successive milestones will be implemented:
 
-### Milestone 1: Live Telemetry Ingestion (Render Background Workers)
-*   **Objective**: Eliminate the "Demo Mode" fallback and make the dashboard fully live.
-*   **Implementation**: Deploy two persistent Render Background Workers:
-    1.  **MQTT Subscriber Worker (`src/backend.py`)**: Continuously subscribes to HiveMQ broker streams, parses incoming telemetry JSONs, processes watchdog states, and writes records directly to the `telemetry` database table.
-    2.  **ML retraining Worker (`src/ml/training_manager.py`)**: Runs background training cycles when database sample sizes grow, validating and deploying model pickles.
-*   **Result**: The frontend automatically displays live WSN feeds as database tables update in real time.
-
-### Milestone 2: Containerization (Docker)
+### Milestone 1: Containerization (Docker)
 *   **Objective**: Ensure developer reproducibility and deployment portability.
 *   **Implementation**: Package the application into five container services using Docker Compose:
     *   `web-nginx` (React static host), `api-fastapi` (FastAPI app), `backend-ing` (MQTT subscriber), `ml-retrain` (ML retraining manager), and `db-pg` (PostgreSQL 17).
 *   **Storage and Volumes**: Set up `pgdata` for database persistence and `model_share` for instant model pickle sharing.
 *   **Local vs. Production Broker**: Local development will run a Mosquitto container (`mqtt-broker`) for offline MQTT testing, while production cloud environments will continue to use the managed, secure **HiveMQ Cloud** service.
+*   **Free Tier Boundary**: The background MQTT subscriber (`backend.py`) and ML retraining scheduler (`training_manager.py`) are fully supported and executed within the local Docker containers. In the cloud, they are omitted to remain 100% free-tier compliant.
 
-### Milestone 3: Continuous Integration (CI)
+### Milestone 2: Continuous Integration (CI)
 *   **Objective**: Automate code quality checks and deployment readiness.
 *   **Implementation**: Configure **GitHub Actions** workflows to run:
     *   Python linting (Flake8) and React ESLint verification.
@@ -90,6 +74,6 @@ To complete the productionization of Phase 2.5, three successive milestones will
 The sequential execution milestones for Phase 2.5 are planned as follows:
 
 ```text
-✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ Render Background Workers ➔ Docker Containerization ➔ CI Pipeline ➔ Project Freeze
+✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ Docker Containerization (Active) ➔ CI Pipeline ➔ Project Freeze
 ```
 *(All milestones are organized sequentially within the boundaries of Phase 2.5 — Productionization & Persistence Layer).*
