@@ -30,12 +30,13 @@ The platform was designed to solve traditional hardware development constraints 
 *   **Identity Decoupling**: Decoupled locations from firmware. The board queries its unique hardware **eFuse MAC address** on boot (`node_id = "mac"`). The backend Node Registry dynamically binds the MAC address to city coordinates, locations, and settings.
 *   **Continuous Learning & MLOps**: Enabled a background retraining daemon monitoring dataset growth and elapsed time to trigger automatic model updates.
 
-### 🟣 Phase 2.5 — Productionization & Persistence Layer (Completed)
+### 🟣 Phase 2.5 — Productionization & Persistence Layer (Active)
 *   **Purpose**: Transition the simulated platform into an industry-grade, production-style software architecture with robust cloud database storage.
 *   **Implementation**: Migrated storage from flat CSV/JSON files to a robust relational **PostgreSQL 17** database.
 *   **Alembic & SQLModel**: Designed fully typed database models utilizing SQLModel and managed schema migrations via Alembic.
 *   **REST API & ML Overhaul**: Ported all FastAPI gateways and the ML continuous retraining daemon to execute queries and write prediction histories, validation runs, and twin states straight to PostgreSQL.
 *   **Seeding & Environment Engines**: Developed a unified database seeding engine (`seed.py`) to prepare setups, and dynamic environment switching (`.env.production`) to securely isolate development and production.
+*   **Demo Mode Fallback**: Configured Vercel/Render public hosting in Demo Mode to stay within free tier connection limits, while fully containerizing background ingestion subscribers (`backend.py`) and retrainers (`training_manager.py`) in Docker Compose for local environments.
 
 ### 🟡 Phase 3 — Real Hardware Deployment (Planned)
 *   **Purpose**: Flash the validated Phase 2 C++ firmware directly onto real physical microchips and wire them to environmental sensors.
