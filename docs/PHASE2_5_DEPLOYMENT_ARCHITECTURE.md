@@ -96,6 +96,7 @@ To process data asynchronously without blocking REST API requests, the backgroun
 ---
 
 ## 3. Containerization Strategy
+*(For step-by-step setups and container execution commands, refer to the [DOCKER_IMPLEMENTATION.md](file:///d:/Projects/College/Wireless-Sensor-Network/docs/DOCKER_IMPLEMENTATION.md) guide).*
 
 To ensure environment consistency between local development and production, the next active milestone in Phase 2.5 is containerization. Containerization creates isolated boundaries for each service, removing dependency conflicts and ensuring reproducibility.
 

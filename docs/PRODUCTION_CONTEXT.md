@@ -51,6 +51,7 @@ graph TD
 To complete the productionization of Phase 2.5, two successive milestones will be implemented:
 
 ### Milestone 1: Containerization (Docker)
+*(For step-by-step container execution commands, refer to the [DOCKER_IMPLEMENTATION.md](file:///d:/Projects/College/Wireless-Sensor-Network/docs/DOCKER_IMPLEMENTATION.md) guide).*
 *   **Objective**: Ensure developer reproducibility and deployment portability.
 *   **Implementation**: Package the application into five container services using Docker Compose:
     *   `web-nginx` (React static host), `api-fastapi` (FastAPI app), `backend-ing` (MQTT subscriber), `ml-retrain` (ML retraining manager), and `db-pg` (PostgreSQL 17).
