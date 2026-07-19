@@ -46,9 +46,9 @@ graph TD
 
 ---
 
-## 3. Remaining Phase 2.5 Productionization Milestones
+## 3. Completed Phase 2.5 Productionization Milestones
 
-To complete the productionization of Phase 2.5, the containerization and integration milestones are organized as follows:
+To finalize the productionization of Phase 2.5, two successive milestones were successfully implemented:
 
 ### Milestone 1: Containerization (Docker) [Completed]
 *(For step-by-step container execution commands, refer to the [DOCKER_IMPLEMENTATION.md](file:///d:/Projects/College/Wireless-Sensor-Network/docs/DOCKER_IMPLEMENTATION.md) guide).*
@@ -59,9 +59,9 @@ To complete the productionization of Phase 2.5, the containerization and integra
 *   **Local vs. Production Broker**: Local development runs a Mosquitto container (`mqtt-broker`) for offline MQTT testing, while production cloud environments route through managed, secure **HiveMQ Cloud** service.
 *   **Free Tier Boundary**: The background MQTT subscriber (`backend.py`) and ML retraining scheduler (`training_manager.py`) are fully supported and executed within the local Docker containers. In the cloud, they are omitted to remain 100% free-tier compliant.
 
-### Milestone 2: Continuous Integration (CI) [Active]
+### Milestone 2: Continuous Integration (CI) [Completed]
 *   **Objective**: Automate code quality checks and deployment readiness.
-*   **Implementation**: Configure **GitHub Actions** workflows to run:
+*   **Implementation**: Configured **GitHub Actions** workflows to run:
     *   Python linting (Flake8) and React ESLint verification.
     *   Automated unit tests.
     *   Temporary PostgreSQL container boots to run and verify Alembic migrations (`alembic upgrade head`).
@@ -75,7 +75,7 @@ To complete the productionization of Phase 2.5, the containerization and integra
 The sequential execution milestones for Phase 2.5 are planned as follows:
 
 ```text
-✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ ✔ Docker Containerization ➔ CI Pipeline (Active) ➔ Project Freeze
+✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ ✔ Docker Containerization ➔ ✔ CI Pipeline ➔ ✔ Project Freeze (Completed)
 ```
 *(All milestones are organized sequentially within the boundaries of Phase 2.5 — Productionization & Persistence Layer).*
 
