@@ -449,6 +449,23 @@ def start_backend():
     client.on_connect = on_connect
     client.on_message = on_message
     
+    # Configure username and password if provided
+    username = os.getenv("MQTT_BROKER_USER")
+    password = os.getenv("MQTT_BROKER_PASSWORD")
+    if username and password:
+        client.username_pw_set(username, password)
+        logger.info("MQTT Client: Configured authentication credentials.")
+
+    # Configure TLS connection context for secure port 8883 or when TLS is requested
+    use_tls = os.getenv("MQTT_USE_TLS", "false").lower() == "true" or PORT == 8883
+    if use_tls:
+        try:
+            import ssl
+            client.tls_set(tls_version=ssl.PROTOCOL_TLS_CLIENT)
+            logger.info("MQTT Client: TLS connection context enabled.")
+        except Exception as e:
+            logger.error(f"Failed to enable TLS context: {e}")
+    
     try:
         client.connect(BROKER, PORT, 60)
         
