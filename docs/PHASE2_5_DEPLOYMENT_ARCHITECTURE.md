@@ -145,30 +145,38 @@ While developers use a local Mosquitto container (`mqtt-broker`) to test telemet
 
 ---
 
-## 4. Continuous Integration Pipeline (CI/CD)
+## 4. Continuous Integration Pipeline (CI)
 
 The reliability and stability of code updates are validated automatically through a Continuous Integration (CI) pipeline using **GitHub Actions**.
 
 ```mermaid
 graph TD
     %% CI flow
-    Git["GitHub Push / PR"] --> lint["Code Linting & Formatting (Flake8 / ESLint)"]
-    lint --> dep["Dependency Installation Verification"]
-    dep --> test["Automated Testing Suite"]
-    test --> alembic["Alembic Migration Verification"]
-    alembic --> docker["Docker Build Validation"]
+    Git["GitHub Push / PR"] --> dep["Dependency Installation & Environment Setup"]
+    dep --> alembic["Alembic Migration Verification"]
+    alembic --> test["Automated Testing Suite (unittest)"]
+    test --> build["Vite Frontend Build Verification"]
+    build --> docker["Docker Compose Stack Compilation Check"]
     docker --> ready["Deployment Readiness Target"]
 ```
 
 ### 4.1 Automated Validation Stages
-1.  **Code Quality Verification (Linting)**: Analyzes Python scripts (using Flake8) and React components (using ESLint) to ensure code styling compliance.
-2.  **Dependency Checks**: Validates that python packages and frontend node modules install cleanly, checking for conflicting requirements.
-3.  **Automated Testing Suite**: Executes backend unit tests to ensure that forecast engines, math functions, and twin managers function as intended.
-4.  **Alembic Migration Validation**: Boots a temporary PostgreSQL database container in the runner instance, applies the Alembic migration history (`alembic upgrade head`), and verifies that the database schema compiles without errors.
-5.  **Docker Build Verification**: Runs test builds on the Dockerfiles for the API, Ingestion, and UI services to verify that the container images compile successfully.
+The workflow is divided into three parallel jobs:
+1.  **Backend Validation (Python)**:
+    *   Boots up a temporary PostgreSQL 17 service container in the GitHub Actions runner.
+    *   Installs project dependencies from `requirements.txt`.
+    *   Runs the Alembic schema migrations (`alembic upgrade head`) to verify migration integrity.
+    *   Executes python unit tests (`python -m unittest discover -s tests`) to check core backend and watchdog logic.
+2.  **Frontend Validation (React & Vite)**:
+    *   Sets up a Node.js 20 environment.
+    *   Installs dashboard dependencies using `npm ci`.
+    *   Runs the production asset builder (`npm run build`) to ensure the React dashboard bundles successfully.
+3.  **Docker Stack Compilation Check**:
+    *   Sets up Docker Buildx.
+    *   Runs a verification build of the container services (`docker compose build`) to guarantee image compilation health.
 
 ### 4.2 Deployment Readiness
-This CI pipeline verifies that any commit pushed to the repository compiles, passes quality gates, and is ready for production. Automated deployment (Continuous Delivery) is intentionally outside the scope of Phase 2.5 and can be configured as a subsequent release target.
+This CI pipeline verifies that any commit pushed to the repository compiles, passes validation checks, and is ready for production. Automated deployment (Continuous Delivery) is intentionally outside the scope of Phase 2.5 and can be configured as a subsequent release target.
 
 ---
 
