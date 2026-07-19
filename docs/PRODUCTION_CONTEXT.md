@@ -48,18 +48,18 @@ graph TD
 
 ## 3. Remaining Phase 2.5 Productionization Milestones
 
-To complete the productionization of Phase 2.5, two successive milestones will be implemented:
+To complete the productionization of Phase 2.5, the containerization and integration milestones are organized as follows:
 
-### Milestone 1: Containerization (Docker)
+### Milestone 1: Containerization (Docker) [Completed]
 *(For step-by-step container execution commands, refer to the [DOCKER_IMPLEMENTATION.md](file:///d:/Projects/College/Wireless-Sensor-Network/docs/DOCKER_IMPLEMENTATION.md) guide).*
 *   **Objective**: Ensure developer reproducibility and deployment portability.
-*   **Implementation**: Package the application into five container services using Docker Compose:
+*   **Implementation**: Packaged the application into five container services using Docker Compose:
     *   `web-nginx` (React static host), `api-fastapi` (FastAPI app), `backend-ing` (MQTT subscriber), `ml-retrain` (ML retraining manager), and `db-pg` (PostgreSQL 17).
 *   **Storage and Volumes**: Set up `pgdata` for database persistence and `model_share` for instant model pickle sharing.
-*   **Local vs. Production Broker**: Local development will run a Mosquitto container (`mqtt-broker`) for offline MQTT testing, while production cloud environments will continue to use the managed, secure **HiveMQ Cloud** service.
+*   **Local vs. Production Broker**: Local development runs a Mosquitto container (`mqtt-broker`) for offline MQTT testing, while production cloud environments route through managed, secure **HiveMQ Cloud** service.
 *   **Free Tier Boundary**: The background MQTT subscriber (`backend.py`) and ML retraining scheduler (`training_manager.py`) are fully supported and executed within the local Docker containers. In the cloud, they are omitted to remain 100% free-tier compliant.
 
-### Milestone 2: Continuous Integration (CI)
+### Milestone 2: Continuous Integration (CI) [Active]
 *   **Objective**: Automate code quality checks and deployment readiness.
 *   **Implementation**: Configure **GitHub Actions** workflows to run:
     *   Python linting (Flake8) and React ESLint verification.
@@ -75,6 +75,7 @@ To complete the productionization of Phase 2.5, two successive milestones will b
 The sequential execution milestones for Phase 2.5 are planned as follows:
 
 ```text
-✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ Docker Containerization (Active) ➔ CI Pipeline ➔ Project Freeze
+✔ PostgreSQL Migration ➔ ✔ Cloud Deployment & Seeding ➔ ✔ Docker Containerization ➔ CI Pipeline (Active) ➔ Project Freeze
 ```
 *(All milestones are organized sequentially within the boundaries of Phase 2.5 — Productionization & Persistence Layer).*
+

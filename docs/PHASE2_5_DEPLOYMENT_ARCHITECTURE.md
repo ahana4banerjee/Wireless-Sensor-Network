@@ -98,7 +98,7 @@ To process data asynchronously without blocking REST API requests, the backgroun
 ## 3. Containerization Strategy
 *(For step-by-step setups and container execution commands, refer to the [DOCKER_IMPLEMENTATION.md](file:///d:/Projects/College/Wireless-Sensor-Network/docs/DOCKER_IMPLEMENTATION.md) guide).*
 
-To ensure environment consistency between local development and production, the next active milestone in Phase 2.5 is containerization. Containerization creates isolated boundaries for each service, removing dependency conflicts and ensuring reproducibility.
+To ensure environment consistency between local development and production, the complete application stack was containerized. Containerization creates isolated boundaries for each service, removing dependency conflicts and ensuring reproducibility.
 
 ```mermaid
 graph TD
@@ -179,19 +179,19 @@ The productionization roadmap for the persistence layer is structured into five 
 ```mermaid
 graph LR
     m1["✔ PostgreSQL Migration<br>(Completed)"] --> m2["✔ Cloud Deployment & Seeding<br>(Completed)"]
-    m2 --> m3["Docker Containerization<br>(Active Milestone)"]
-    m3 --> m4["CI Pipeline Setup<br>(Milestone 4)"]
+    m2 --> m3["✔ Docker Containerization<br>(Completed)"]
+    m3 --> m4["CI Pipeline Setup<br>(Active Milestone)"]
     m4 --> m5["Project Freeze<br>(Milestone 5)"]
     
     style m1 fill:#4caf50,stroke:#2e7d32,color:#fff
     style m2 fill:#4caf50,stroke:#2e7d32,color:#fff
-    style m3 fill:#2196f3,stroke:#1565c0,color:#fff
-    style m4 stroke:#757575,stroke-width:2px
+    style m3 fill:#4caf50,stroke:#2e7d32,color:#fff
+    style m4 fill:#2196f3,stroke:#1565c0,color:#fff
     style m5 stroke:#757575,stroke-width:2px
 ```
 
 1.  **PostgreSQL Migration (Completed)**: Relational schema creation using SQLModel, Alembic setup, and database router migrations.
 2.  **Cloud Deployment & Seeding (Completed)**: Provisioning Render databases, Vercel frontend setups, and running data-seeding scripts (`seed.py`).
-3.  **Docker Containerization (Active)**: Defining local container configurations to package the database, API, retrainer, and UI into unified Docker Compose templates, ensuring background subscribers (`backend.py`) and retrainers (`training_manager.py`) execute in isolated Docker runtimes.
-4.  **CI Pipeline Setup**: Configuring the GitHub Actions runner workflows to automate tests, migrations, and docker build verifications.
+3.  **Docker Containerization (Completed)**: Defining local container configurations to package the database, API, retrainer, and UI into unified Docker Compose templates, ensuring background subscribers (`backend.py`) and retrainers (`training_manager.py`) execute in isolated Docker runtimes.
+4.  **CI Pipeline Setup (Active)**: Configuring the GitHub Actions runner workflows to automate tests, migrations, and docker build verifications.
 5.  **Project Freeze**: Compiling the final documentation changes, verifying performance metrics, and freezing the codebase.
