@@ -185,3 +185,78 @@ Open your web browser and navigate to the following endpoints:
   ```bash
   docker compose down -v
   ```
+
+---
+
+## 5. Production Broker Configuration: HiveMQ Cloud
+
+While developers use the local Mosquitto container (`mqtt-broker`) to test telemetry generation offline, production deployments route traffic through **HiveMQ Cloud**, a secure, highly scalable cloud MQTT service.
+
+### 5.1 Setting up a Free HiveMQ Cloud Instance
+1. Go to [HiveMQ Cloud Signup](https://www.hivemq.com/mqtt-cloud-broker/) and create a free account.
+2. Under your dashboard, create a new free-tier **Serverless Cluster**.
+3. Once the cluster is provisioned, locate the secure host address (e.g. `xxxxxxxx.s1.eu.hivemq.cloud`).
+4. Click on the **Credentials** tab and create a new client username and password (e.g., username: `wsn_node_user`, password: `securepassword`).
+
+### 5.2 Configuring the Backend Ingestor (`backend-ing`)
+To connect the persistent Python subscriber to your HiveMQ Cloud cluster, add the following variables to your production environment or `.env.production` file:
+```env
+MQTT_BROKER_HOST="xxxxxxxx.s1.eu.hivemq.cloud"
+MQTT_BROKER_PORT=8883
+MQTT_BROKER_USER="wsn_node_user"
+MQTT_BROKER_PASSWORD="securepassword"
+MQTT_USE_TLS=true
+```
+*Note: When `MQTT_BROKER_PORT` is set to `8883`, the ingestion daemon (`src/backend.py`) automatically enables a standard SSL/TLS context (`ssl.PROTOCOL_TLS_CLIENT`) to secure the connection.*
+
+### 5.3 Configuring ESP32 Node Firmware (Phase 3 Deployment)
+To configure the C++ board firmware to publish data directly to HiveMQ Cloud:
+1. Update `mqtt_broker` and `mqtt_port` in your firmware source (e.g., [esp32_wsn_node/src/main.cpp](file:///d:/Projects/College/Wireless-Sensor-Network/firmware/esp32_wsn_node/src/main.cpp)):
+   ```cpp
+   const char* mqtt_broker = "xxxxxxxx.s1.eu.hivemq.cloud";
+   const int mqtt_port = 8883;
+   ```
+2. Enable secure client contexts in your firmware code by replacing `WiFiClient` with `WiFiClientSecure` and setting the CA root certificate (HiveMQ Cloud uses standard certificates signed by **Let's Encrypt**):
+   ```cpp
+   #include <WiFiClientSecure.h>
+   WiFiClientSecure espClient;
+   PubSubClient client(espClient);
+
+   void setup() {
+       // ...
+       espClient.setCACert(LETS_ENCRYPT_ROOT_CA); // Set Let's Encrypt ISRG Root X1 CA cert
+       client.setServer(mqtt_broker, mqtt_port);
+   }
+   ```
+3. Update the reconnect authentication logic to supply credentials:
+   ```cpp
+   if (client.connect(clientId.c_str(), "wsn_node_user", "securepassword")) { ... }
+   ```
+
+---
+
+## 6. Continuous Integration (CI) with GitHub Actions
+
+The platform uses **GitHub Actions** to automate quality checks and build validations on every code push or Pull Request to the `main` branch.
+
+### 6.1 Automated Pipeline Stages
+The CI pipeline configuration file is located at **[.github/workflows/ci.yml](file:///d:/Projects/College/Wireless-Sensor-Network/.github/workflows/ci.yml)** and contains three jobs:
+
+1. **Backend Validation (Python)**:
+   - Sets up a Python 3.11 virtual environment.
+   - Spins up an ephemeral, isolated **PostgreSQL 17** service container.
+   - Runs Alembic migrations (`python -m alembic upgrade head`) to verify schema changes apply cleanly.
+   - Executes Python unit tests using the test suite under the `tests/` directory (`python -m unittest discover -s tests`).
+2. **Frontend Validation (React & Vite)**:
+   - Sets up a Node.js 20 environment.
+   - Installs dashboard package requirements.
+   - Compiles static assets (`npm run build`) to ensure React/Vite code builds successfully without bundling errors.
+3. **Docker Stack Compilation Check**:
+   - Sets up Docker Buildx.
+   - Runs `docker compose build` to verify all local service container images (API, ingestion, retraining, web dashboard) compile without failures.
+
+### 6.2 Monitoring Workflow Runs
+1. Push your changes to GitHub.
+2. In your repository dashboard, navigate to the **Actions** tab.
+3. Select your latest commit run to inspect step execution logs, test outputs, or compilation summaries.
+
