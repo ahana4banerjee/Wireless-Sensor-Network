@@ -20,7 +20,7 @@ To bypass these hurdles, this platform was built using a **simulation-first arch
 ### 1.2 Core Architectural Decisions
 *   **Decoupled Modularity**: Telemetry sources are completely agnostic to the storage and presentation layers. They connect over standard MQTT protocols.
 *   **Decoupled Identity (Generic Firmware)**: ESP32 firmware is compiled globally with no location-specific attributes. It resolves its identity at runtime using its default hardware eFuse MAC address.
-*   **Digital Twin Inter-Process Bridge**: Because the ingestion daemon (`backend.py`) and the REST API server (`uvicorn`) run as separate OS processes, the **Digital Twin** state layer acts as a thread-safe JSON file-bridge.
+*   **Digital Twin Database Sync**: Because the ingestion daemon (`backend.py`) and the REST API server (`uvicorn`) run as separate processes, the Digital Twin state layer is synchronized using a central `digital_twins` table in PostgreSQL.
 *   **Explainable Operations Intelligence**: The system prioritizes deterministic, trace-based operational insights over black-box predictions, ensuring operator directives are explainable.
 
 ---
@@ -49,16 +49,10 @@ The ingestion process in `backend.py` handles:
 
 ## 3. Digital Twin Management
 
-The Digital Twin maintains the software state of every node in [twins_state.json](file:///d:/Projects/College/Wireless-Sensor-Network/data/twins/twins_state.json).
+The Digital Twin maintains the software state of every node persisted directly in the `digital_twins` PostgreSQL database table.
 
-*   **Atomic Updates**: Because backend ingestion threads and API worker threads access this state file simultaneously, updates are performed using atomic system writes to prevent data corruption:
-    ```python
-    temp_path = STATE_PATH + ".tmp"
-    with open(temp_path, "w") as f:
-        json.dump(self.twins, f)
-    os.replace(temp_path, STATE_PATH)
-    ```
-*   **State Schema**: Includes firmware version, battery, RSSI, latency, packet loss, calculated health score, and online status.
+*   **Database Synchronization**: The ingestion daemon (`backend.py`) parses incoming MQTT packets and updates the node state in the `digital_twins` table using SQLModel. The FastAPI REST gateway queries this table in real-time to serve twin info, eliminating the performance and locking bottlenecks of a shared JSON file.
+*   **State Schema**: Stores coordinates, statuses, merged sensor configurations, health scores, and communication parameters.
 
 ---
 
@@ -73,13 +67,13 @@ The platform deploys four ML tasks serialized as `.pkl` models under `models/`:
 
 ### 4.2 Automated Retraining Retraining Policy
 Managed by `src/ml/training_manager.py`, retraining runs in the background. It is triggered only when:
-1.  **Data Accumulation**: At least `500` new records are appended to `wsn_dataset.csv`.
+1.  **Data Accumulation**: At least `500` new records are appended to the `telemetry` database table.
 2.  **Cooldown Period**: At least `24` hours have elapsed since the last training run to prevent resource contention.
 
 ### 4.3 Validation-Gated Deployment
 Retraining runs evaluate a candidate model against the active model on a 20% validation fold. The candidate is promoted only if it yields a strictly higher $R^2$ validation score:
 $$R^2_{\text{candidate}} > R^2_{\text{champion}}$$
-Promotion replaces the active model file, logging version histories in [registry.json](file:///d:/Projects/College/Wireless-Sensor-Network/models/registry.json).
+Promotion replaces the active model file, logging version histories in [registry.json](file:///d:/Projects/College/Wireless-Sensor-Network/models/registry.json) and database metadata tables (`model_registry`, `training_runs`).
 
 ---
 
