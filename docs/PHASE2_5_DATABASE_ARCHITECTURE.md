@@ -1,10 +1,3 @@
-# Phase 2.5 Database Architecture Design Document
-**Intelligent Wireless Sensor Network (WSN) Platform**  
-**Role:** Principal IoT Solutions Architect & Database Architect  
-**Status:** Architecture Blueprint (Frozen Phase 2 Integration)
-
----
-
 ## 1. Overview
 
 ### 1.1 Purpose of Phase 2.5
