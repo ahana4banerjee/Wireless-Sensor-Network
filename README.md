@@ -1,6 +1,6 @@
 # Intelligent Wireless Sensor Network (WSN) Platform & Simulation
 
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-18-20232A?style=flat-square&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -11,13 +11,22 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-Target-F58220?style=flat-square&logo=platformio&logoColor=white)](firmware/esp32_wsn_node/platformio.ini)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
-An enterprise-grade, simulation-first IoT platform for distributed Wireless Sensor Networks (WSNs). The system is built around a decoupled architecture where the network protocols, API gateways, and dashboards remain identical, while the telemetry generation source and storage systems evolve across implementation phases.
+An enterprise-grade, simulation-first IoT and MLOps platform for distributed Wireless Sensor Networks (WSNs). The system coordinates simulated C++ edge nodes, high-throughput MQTT brokers, persistent PostgreSQL database storage, real-time FastAPI REST services, in-memory machine learning estimators, and an interactive React web dashboard.
+
+---
+
+## 🏗️ Implementation Philosophy
+
+The platform is designed around a **Simulation-First & Hardware-Decoupled Architecture** to solve traditional hardware development constraints:
+1. **Generic Firmware Strategy**: Microcontrollers are flashed with identical, location-agnostic firmware. They identify themselves at runtime by querying their default hardware eFuse MAC address, dynamically binding coordinator coordinates, location details, and settings via a backend Node Registry.
+2. **Simulation-to-Physical Path**: Telemetry sources connect via standard MQTT, enabling a seamless transition from software models (Phase 1) and simulated ESP32 boards (Phase 2) to real physical microchips (Phase 3) with zero modifications to the databases, APIs, retraining engines, or dashboards.
+3. **Operational Explainability**: Avoids black-box predictions for core network diagnostics, using a trace-based Network Health Index (NHI) calculation to yield clear, explainable maintenance directives.
 
 ---
 
 ## 📅 Development Journey
 
-The platform was designed to solve traditional hardware development constraints by dividing implementation into progressive stages:
+The platform development is organized into progressive development phases:
 
 ### 🟢 Phase 1 — Software Simulation (Completed)
 *   **Purpose**: Model the physical and environmental behaviors of WSN grids entirely in software before working with hardware interfaces.
@@ -31,18 +40,18 @@ The platform was designed to solve traditional hardware development constraints 
 *   **Continuous Learning & MLOps**: Enabled a background retraining daemon monitoring dataset growth and elapsed time to trigger automatic model updates.
 
 ### 🟣 Phase 2.5 — Productionization & Persistence Layer (Completed)
-*   **Purpose**: Transition the simulated platform into an industry-grade, production-style software architecture with robust cloud database storage.
+*   **Purpose**: Transition the simulated platform into an industry-grade, production-style software architecture with robust database storage, full containerization, and automated quality gates.
 *   **Implementation**: Migrated storage from flat CSV/JSON files to a robust relational **PostgreSQL 17** database.
 *   **Alembic & SQLModel**: Designed fully typed database models utilizing SQLModel and managed schema migrations via Alembic.
 *   **REST API & ML Overhaul**: Ported all FastAPI gateways and the ML continuous retraining daemon to execute queries and write prediction histories, validation runs, and twin states straight to PostgreSQL.
-*   **Seeding & Environment Engines**: Developed a unified database seeding engine (`seed.py`) to prepare setups, and dynamic environment switching (`.env.production`) to securely isolate development and production.
-*   **Containerized & Docker Stack**: Fully containerized the entire application stack (PostgreSQL, MQTT broker, FastAPI REST gateway, ingestion subscriber daemon, ML retrainer manager, Nginx dashboard proxy) in Docker Compose, ensuring zero-configuration local setups.
-*   **Demo Mode Fallback**: Configured Vercel/Render public hosting in Demo Mode to stay within free tier connection limits, while running full background processes inside the containerized Docker Compose network.
+*   **Full Containerization**: Containerized the entire multi-service stack (PostgreSQL, Mosquitto, FastAPI API gateway, MQTT ingestion daemon, ML retraining scheduler, Nginx React dashboard host) using Docker Compose.
+*   **CI Pipeline Integration**: Configured GitHub Actions to validate Python code, database migrations, React builds, and Docker compilations on push/PR.
+*   **Cloud Deployment**: Deployed production frontend assets to **Vercel** and the REST API and PostgreSQL database to **Render**.
 
 ### 🟡 Phase 3 — Real Hardware Deployment (Planned)
 *   **Purpose**: Flash the validated Phase 2 C++ firmware directly onto real physical microchips and wire them to environmental sensors.
 *   **Implementation**: Flash the identical C++ code using **PlatformIO** onto physical **ESP32 DevKitC** boards.
-*   **Zero Downstream Changes**: Real boards publish matching JSON packages over home/office Wi-Fi. The REST API and React dashboard serve physical node measurements with zero changes to code.
+*   **Zero Downstream Changes**: Real boards publish matching JSON packages over Wi-Fi. The REST API and React dashboard serve physical node measurements with zero changes to code.
 
 ---
 
@@ -82,12 +91,13 @@ Gradient Boosting models forecast battery behavior, latency, and packet loss to 
 
 ## 🛠️ Technology Stack
 
-*   **Embedded & Firmware**: C++, ESP32 Core, Wokwi Web Simulator, PlatformIO, PubSubClient, ArduinoJson
-*   **Backend REST Gateway**: Python 3.10+, FastAPI, Uvicorn, SQLModel, SQLAlchemy
+*   **Embedded & Firmware**: C++, ESP32 Core, Wokwi Web Simulator, PlatformIO, PubSubClient, ArduinoJson, WiFiClientSecure
+*   **Backend REST Gateway**: Python 3.11+, FastAPI, Uvicorn, SQLModel, SQLAlchemy
 *   **Database Migration**: Alembic, PostgreSQL 17, asyncpg, psycopg2
-*   **Message Broker**: MQTT (HiveMQ public broker / local Mosquitto broker)
+*   **Message Broker**: MQTT (HiveMQ Cloud broker / local Mosquitto broker)
 *   **Machine Learning**: Scikit-Learn, Joblib, NumPy, Pandas, Matplotlib
 *   **Frontend Client**: React 18, Vite, Tailwind CSS, Recharts, Lucide React
+*   **Continuous Integration**: GitHub Actions
 
 ---
 
@@ -95,15 +105,17 @@ Gradient Boosting models forecast battery behavior, latency, and packet loss to 
 
 ```text
 Wireless-Sensor-Network/
+├── .github/workflows/           # GitHub Actions CI pipeline configuration
 ├── alembic/                     # Database migrations history and env configurations
 ├── configs/                     # System configurations (settings.json, nodes_registry.json)
 ├── dashboard/                   # React frontend application (Vite SPA)
 ├── docs/                        # Project documentation reference manuals
-│   ├──screenshots/             # Visual dashboard PNG assets
+│   ├── screenshots/             # Visual dashboard PNG assets
 │   ├── ARCHITECTURE.md          # Architectural blueprints and database schemas
 │   ├── CONTEXT.md               # Onboarding reference and engineering decisions
 │   ├── API.md                   # REST API routes and payloads contract
 │   ├── LOCAL_SETUP_GUIDE.md     # Pre-requisites & local installation steps
+│   ├── DOCKER_IMPLEMENTATION.md # Docker setup and architecture overview
 │   ├── PRODUCTION_CONTEXT.md    # Production Render/Vercel cloud configurations
 │   ├── HARDWARE.md              # Physical wiring and PlatformIO configurations
 │   └── ML_PIPELINE.md           # MLOps retraining gates and health scores
@@ -119,6 +131,8 @@ Wireless-Sensor-Network/
 │   │   └── seed.py              # Unified database seeding script
 │   ├── ml/                      # ML forecasting models and training managers
 │   └── backend.py               # MQTT subscriber daemon & watchdog
+├── tests/                       # Unit testing suite
+├── Dockerfile                   # Backend docker configuration
 ├── requirements.txt             # Python dependencies
 └── LICENSE                      # Project license file (MIT)
 ```
@@ -196,14 +210,31 @@ To run services as local processes:
 
 ---
 
+## 🌐 Production Cloud Deployment
+*   **Frontend (Vercel)**: Deployed at Vercel edge networks, connected to the backend REST API via dynamic configurations. It operates in **Demo Mode** to remain free-tier compliant.
+*   **Backend & DB (Render)**: FastAPI backend and PostgreSQL 17 database instances hosted on Render. Render configurations limit connection pools to 9 active sockets to remain free-tier compliant.
+
+---
+
+## 🛠️ Continuous Integration (CI)
+The project includes a robust **GitHub Actions** CI pipeline that validates code quality on every push or Pull Request to `main`.
+*   **Jobs Executed**:
+    1.  **Backend Verification**: Boots an ephemeral PostgreSQL 17 container, runs Alembic schema migrations (`alembic upgrade head`), and executes unittest suites.
+    2.  **Frontend Verification**: Installs npm dependencies and validates build assets bundling (`npm run build`).
+    3.  **Docker Build Verification**: Runs test builds on the Dockerfiles to ensure container health.
+
+---
+
 ## 📚 Technical Documentation Reference
 
 To explore the architecture, APIs, or database choices, check out the detailed manuals:
 *   **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**: Network/Ingestion blueprints and PostgreSQL schemas.
 *   **[docs/LOCAL_SETUP_GUIDE.md](docs/LOCAL_SETUP_GUIDE.md)**: Core local tools installation steps.
+*   **[docs/DOCKER_IMPLEMENTATION.md](docs/DOCKER_IMPLEMENTATION.md)**: Docker container boundaries and volume mounts.
 *   **[docs/PRODUCTION_CONTEXT.md](docs/PRODUCTION_CONTEXT.md)**: Cloud deployment configurations (Vercel & Render).
 *   **[docs/API.md](docs/API.md)**: REST endpoints contract.
 *   **[docs/ML_PIPELINE.md](docs/ML_PIPELINE.md)**: ML regression formulas and health calculation rules.
+*   **[docs/HARDWARE.md](docs/HARDWARE.md)**: Physical wiring and PlatformIO configurations.
 
 ---
 
