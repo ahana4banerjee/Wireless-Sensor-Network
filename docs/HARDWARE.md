@@ -101,13 +101,13 @@ To compile and upload the firmware to your physical board using PlatformIO:
           adafruit/Adafruit Unified Sensor@^1.1.14
           adafruit/Adafruit BMP085 Library@^1.0.1
       ```
-3.  **Select Node Identity**:
+3.  **Configure Credentials and Identity**:
     - Open [main.cpp](file:///d:/Projects/College/Wireless-Sensor-Network/firmware/esp32_wsn_node/src/main.cpp).
-    - Edit line 10 to represent the target node city:
+    - Configure the dynamic MAC identity option (`node_id = "mac"`) or specify a hardcoded node ID:
       ```cpp
-      const char* city = "Bangalore"; // Delhi, Mumbai, Hyderabad, Secunderabad
+      String node_id = "mac"; // "mac" resolves the identity dynamically from eFuse MAC, or use custom string
       ```
-    - Configure your local physical WiFi credentials at lines 13 and 14:
+    - Configure your local physical WiFi credentials:
       ```cpp
       const char* ssid = "YOUR_WIFI_SSID";
       const char* password = "YOUR_WIFI_PASSWORD";
