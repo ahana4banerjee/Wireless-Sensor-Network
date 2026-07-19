@@ -36,7 +36,8 @@ The platform was designed to solve traditional hardware development constraints 
 *   **Alembic & SQLModel**: Designed fully typed database models utilizing SQLModel and managed schema migrations via Alembic.
 *   **REST API & ML Overhaul**: Ported all FastAPI gateways and the ML continuous retraining daemon to execute queries and write prediction histories, validation runs, and twin states straight to PostgreSQL.
 *   **Seeding & Environment Engines**: Developed a unified database seeding engine (`seed.py`) to prepare setups, and dynamic environment switching (`.env.production`) to securely isolate development and production.
-*   **Demo Mode Fallback**: Configured Vercel/Render public hosting in Demo Mode to stay within free tier connection limits, while fully containerizing background ingestion subscribers (`backend.py`) and retrainers (`training_manager.py`) in Docker Compose for local environments.
+*   **Containerized & Docker Stack**: Fully containerized the entire application stack (PostgreSQL, MQTT broker, FastAPI REST gateway, ingestion subscriber daemon, ML retrainer manager, Nginx dashboard proxy) in Docker Compose, ensuring zero-configuration local setups.
+*   **Demo Mode Fallback**: Configured Vercel/Render public hosting in Demo Mode to stay within free tier connection limits, while running full background processes inside the containerized Docker Compose network.
 
 ### 🟡 Phase 3 — Real Hardware Deployment (Planned)
 *   **Purpose**: Flash the validated Phase 2 C++ firmware directly onto real physical microchips and wire them to environmental sensors.
@@ -126,62 +127,72 @@ Wireless-Sensor-Network/
 
 ## 💻 Installation & Quick Start
 
-For detailed steps, prerequisites, and system setups, refer to the **[docs/LOCAL_SETUP_GUIDE.md](docs/LOCAL_SETUP_GUIDE.md)**.
+For detailed step-by-step guidance, check the comprehensive **[docs/LOCAL_SETUP_GUIDE.md](docs/LOCAL_SETUP_GUIDE.md)**.
 
-### Quick Start:
+### Option A: Containerized Quick Start (Docker - Recommended)
+If you have Docker Desktop installed, you can start the entire multi-container network with three simple commands:
+```bash
+# 1. Start the stack in background
+docker compose up -d --build
 
-1.  **Fork & Clone**:
-    ```bash
-    git clone https://github.com/YOUR_USERNAME/Wireless-Sensor-Network.git
-    cd Wireless-Sensor-Network
-    python -m venv .venv
-    # Windows:
-    .venv\Scripts\activate
-    # macOS/Linux:
-    source .venv/bin/activate
-    pip install -r requirements.txt
-    ```
+# 2. Run database migrations
+docker compose exec api-fastapi python -m alembic upgrade head
 
-2.  **Configure `.env`**:
-    Create a `.env` file in the root directory:
-    ```env
-    DATABASE_URL="postgresql://postgres:password@localhost:5432/wsn"
-    ASYNC_DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5432/wsn"
-    ```
+# 3. Seed historical data & bootstrap ML models
+docker compose exec api-fastapi python src/db/seed.py
+```
+Open **`http://localhost`** to view the live React NOC Dashboard, or **`http://localhost:8000/docs`** for interactive API documentation.
 
-3.  **Run Migrations & Seeding**:
-    ```bash
-    # Create tables
-    python -m alembic upgrade head
-    # Seed historical telemetry, twins, and pre-train models
-    python src/db/seed.py
-    ```
+---
 
-4.  **Redirect React requests locally**:
-    ```bash
-    echo "VITE_API_URL=http://localhost:8000" > dashboard/.env.local
-    ```
+### Option B: Manual Bare-Metal Setup
+To run services as local processes:
 
-5.  **Launch backend processes**:
-    Open three terminals and run:
-    ```bash
-    # Terminal 1: Ingestion Subscriber
-    python src/backend.py
+1. **Clone & Setup Virtual Environment**:
+   ```bash
+   git clone https://github.com/YOUR_USERNAME/Wireless-Sensor-Network.git
+   cd Wireless-Sensor-Network
+   python -m venv .venv
+   # Windows:
+   .venv\Scripts\activate
+   # macOS/Linux:
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
 
-    # Terminal 2: Background Retraining Daemon
-    python src/ml/training_manager.py
+2. **Configure `.env`**:
+   Create a `.env` file in the root directory:
+   ```env
+   DATABASE_URL="postgresql://postgres:password@localhost:5432/wsn"
+   ASYNC_DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5432/wsn"
+   ```
 
-    # Terminal 3: FastAPI REST Server
-    python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload
-    ```
+3. **Run Migrations & Seeding**:
+   ```bash
+   python -m alembic upgrade head
+   python src/db/seed.py
+   ```
 
-6.  **Run Client Dashboard**:
-    ```bash
-    cd dashboard
-    npm install
-    npm run dev
-    ```
-    Open `http://localhost:5173` to explore the dashboard.
+4. **Launch Backend Processes** (Run in three separate terminals/tabs with active `.venv`):
+   ```bash
+   # Terminal 1: Ingestion Subscriber
+   python src/backend.py
+
+   # Terminal 2: Background Retraining Daemon
+   python src/ml/training_manager.py
+
+   # Terminal 3: FastAPI REST Server
+   python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload
+   ```
+
+5. **Run Client Dashboard** (In Terminal 4):
+   ```bash
+   echo "VITE_API_URL=http://localhost:8000" > dashboard/.env.local
+   cd dashboard
+   npm install
+   npm run dev
+   ```
+   Open **`http://localhost:5173`** to access the dashboard.
 
 ---
 
