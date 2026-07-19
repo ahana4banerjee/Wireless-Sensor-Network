@@ -40,11 +40,11 @@ To run the containerized stack locally, you need to install Docker Desktop on yo
 The following configuration files have been pre-created and configured in your repository:
 
 ### 2.1 Backend base image: [Dockerfile](file:///d:/Projects/College/Wireless-Sensor-Network/Dockerfile)
-Uses `python:3.10-slim` as the parent image. It installs PostgreSQL requirements, sets up the workspace, installs libraries, and serves as a DRY (Don't Repeat Yourself) image for all three backend containers (REST API, Ingestion daemon, and Retrainer scheduler).
+Uses `python:3.11-slim` as the parent image. It installs PostgreSQL requirements, sets up the workspace, installs libraries, and serves as a DRY (Don't Repeat Yourself) image for all three backend containers (REST API, Ingestion daemon, and Retrainer scheduler).
 
 ### 2.2 Frontend image: [dashboard/Dockerfile](file:///d:/Projects/College/Wireless-Sensor-Network/dashboard/Dockerfile)
 A multi-stage build:
-1.  **Stage 1 (builder)**: Uses `node:18-alpine` to compile React code into static assets.
+1.  **Stage 1 (builder)**: Uses `node:20-alpine` to compile React code into static assets.
 2.  **Stage 2 (server)**: Uses `nginx:alpine` to serve compiled static assets on port 80 and reverse-proxy API requests.
 
 ### 2.3 Frontend proxy configuration: [dashboard/nginx.conf](file:///d:/Projects/College/Wireless-Sensor-Network/dashboard/nginx.conf)
