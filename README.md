@@ -30,7 +30,7 @@ The platform was designed to solve traditional hardware development constraints 
 *   **Identity Decoupling**: Decoupled locations from firmware. The board queries its unique hardware **eFuse MAC address** on boot (`node_id = "mac"`). The backend Node Registry dynamically binds the MAC address to city coordinates, locations, and settings.
 *   **Continuous Learning & MLOps**: Enabled a background retraining daemon monitoring dataset growth and elapsed time to trigger automatic model updates.
 
-### 🟣 Phase 2.5 — Productionization & Persistence Layer (Active)
+### 🟣 Phase 2.5 — Productionization & Persistence Layer (Completed)
 *   **Purpose**: Transition the simulated platform into an industry-grade, production-style software architecture with robust cloud database storage.
 *   **Implementation**: Migrated storage from flat CSV/JSON files to a robust relational **PostgreSQL 17** database.
 *   **Alembic & SQLModel**: Designed fully typed database models utilizing SQLModel and managed schema migrations via Alembic.
