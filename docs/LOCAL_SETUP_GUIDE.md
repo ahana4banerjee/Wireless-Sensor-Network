@@ -129,3 +129,59 @@ npm run dev
 ```
 
 Open your browser and navigate to `http://localhost:5173` to explore the dashboard.
+
+---
+
+## 4. Containerized Setup (Docker Compose - Recommended)
+
+For an isolated, zero-install deployment, the entire WSN simulation stack is fully containerized using Docker Compose. This starts all necessary components (PostgreSQL, MQTT broker, API gateway, ML retrainer scheduler, ingestion daemon, and React dashboard proxy) inside a bridged virtual network.
+
+### 4.1 Prerequisites
+1. **Docker Desktop**: Download and install [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+2. **WSL 2 (Windows only)**: Ensure Windows Subsystem for Linux 2 is enabled in Docker settings (**General > Use the WSL 2 based engine**).
+
+### 4.2 Step-by-Step Container Setup
+
+1. **Build and Start the Stack**:
+   From the root folder of the project, build the docker images and start the services in detached (background) mode:
+   ```bash
+   docker compose up -d --build
+   ```
+   *This starts the following services:*
+   - `db-pg` (PostgreSQL 17 database)
+   - `mqtt-broker` (local Mosquitto MQTT broker)
+   - `api-fastapi` (REST API backend)
+   - `backend-ing` (Telemetry subscriber daemon)
+   - `ml-retrain` (ML Retraining scheduler daemon)
+   - `web-nginx` (Nginx static React server & reverse proxy)
+
+2. **Apply Database Migrations**:
+   The database container starts blank. Run Alembic migrations inside the running API container to create the database schemas and tables:
+   ```bash
+   docker compose exec api-fastapi python -m alembic upgrade head
+   ```
+
+3. **Seed Database and Bootstrap Models**:
+   Run the database seeder to backfill historical telemetry, scaffold the digital twins, and train/deploy the initial ML champion models:
+   ```bash
+   docker compose exec api-fastapi python src/db/seed.py
+   ```
+
+### 4.3 Verifying the Container Services
+
+Open your web browser and navigate to the following endpoints:
+* **React Dashboard UI**: [http://localhost](http://localhost) (runs on standard port `80`, reverse-proxying API calls automatically to the backend).
+* **FastAPI Swagger API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs) (interactive OpenAPI documentation for the backend endpoints).
+* **PostgreSQL Database**: You can connect tools like pgAdmin 4 or DBeaver to `localhost:5432` (Username: `postgres`, Password: `password`, Database: `wsn`).
+
+### 4.4 Stopping and Resetting the Containers
+
+* **To Stop the Stack**:
+  ```bash
+  docker compose down
+  ```
+* **To Wipe Volumes and Restart Fresh**:
+  To delete local databases and restart from a completely fresh database state, run:
+  ```bash
+  docker compose down -v
+  ```
