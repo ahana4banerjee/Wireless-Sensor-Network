@@ -18,6 +18,8 @@ config = context.config
 # Dynamically set database URL from env
 db_url = os.getenv("DATABASE_URL")
 if db_url:
+    if db_url.startswith("postgres://"):
+        db_url = "postgresql://" + db_url[len("postgres://"):]
     config.set_main_option("sqlalchemy.url", db_url)
 
 # Interpret the config file for Python logging.

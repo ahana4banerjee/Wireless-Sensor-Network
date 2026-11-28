@@ -1,5 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from src.api.database import get_sync_db
 from src.api.routes.nodes import router as nodes_router
 from src.api.routes.analytics import router as analytics_router
 from src.api.routes.predictions import router as predictions_router
@@ -52,3 +54,16 @@ def health_check():
         status="online",
         service="wsn-api"
     )
+
+@app.get("/api/health/db")
+def database_health_check():
+    """Verifies live PostgreSQL connectivity (wakes Neon compute if suspended)."""
+    try:
+        with get_sync_db() as session:
+            db_name = session.execute(text("SELECT current_database()")).scalar()
+        return {
+            "status": "connected",
+            "database": db_name
+        }
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {e}")
