@@ -1,0 +1,38 @@
+name: Neon PostgreSQL Weekly Backup
+
+on:
+  schedule:
+    # Every Sunday at 02:00 UTC
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    name: Compressed pg_dump Backup
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install PostgreSQL Client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Run Compressed pg_dump
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          if [ -z "$NEON_DATABASE_URL" ]; then
+            echo "NEON_DATABASE_URL secret is not set. Skipping backup."
+            exit 1
+          fi
+          mkdir -p backups
+          TIMESTAMP=$(date -u +"%Y%m%d_%H%M%S")
+          pg_dump "$NEON_DATABASE_URL" --no-owner --no-acl | gzip > "backups/wsn_neon_${TIMESTAMP}.sql.gz"
+          ls -lh "backups/wsn_neon_${TIMESTAMP}.sql.gz"
+
+      - name: Upload Backup Artifact (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-db-backup-${{ github.run_number }}
+          path: backups/*.sql.gz
+          retention-days: 30

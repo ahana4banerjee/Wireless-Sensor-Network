@@ -26,7 +26,7 @@ export default function Overview({ pollingInterval = 10, autoRefresh = true }) {
   const [nodes, setNodes] = useState({ data: null, loading: true, error: null });
   const [liveData, setLiveData] = useState({ data: [], loading: true, error: null });
   const [alerts, setAlerts] = useState({ data: [], loading: true, error: null });
-  const [summary, setSummary] = useState({ data: null, loading: true, error: null });
+  const [summary, setSummary] = useState({ data: null, loading: true, error: null, isCached: false, cachedAt: null });
   const [systemScore, setSystemScore] = useState({ data: null, loading: true, error: null });
 
   // Event feed state
@@ -99,8 +99,14 @@ export default function Overview({ pollingInterval = 10, autoRefresh = true }) {
   const fetchSummary = async (silent = false) => {
     try {
       if (!silent) setSummary(prev => ({ ...prev, loading: prev.data === null, error: null }));
-      const res = await wsnApi.getAnalyticsSummary();
-      setSummary({ data: res, loading: false, error: null });
+      const res = await wsnApi.getAnalyticsSummaryResilient();
+      setSummary({
+        data: res.data,
+        loading: false,
+        error: null,
+        isCached: res.isCached,
+        cachedAt: res.cachedAt
+      });
     } catch (err) {
       setSummary(prev => ({ ...prev, loading: false, error: err.message || "Failed to load analytics summary." }));
     }
@@ -596,7 +602,14 @@ export default function Overview({ pollingInterval = 10, autoRefresh = true }) {
             ) : (
               <div className="glass-card p-4 flex flex-col justify-between">
                 <div className="flex flex-col gap-1">
-                  <span className="text-[10px] font-mono text-slate-400 font-bold uppercase tracking-wider">Environmental Health</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono text-slate-400 font-bold uppercase tracking-wider">Environmental Health</span>
+                    {summary.isCached && (
+                      <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-sm border border-amber-500/40 bg-amber-500/10 text-amber-300">
+                        CACHED
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-col mt-1 gap-0.5">
                     <span className="text-sm font-bold font-mono text-white">Avg Temp: {avgTemp.toFixed(1)}°C</span>
                     <span className="text-sm font-bold font-mono text-white">Avg Humid: {avgHumidity.toFixed(1)}%</span>
@@ -604,8 +617,19 @@ export default function Overview({ pollingInterval = 10, autoRefresh = true }) {
                   <p className="text-[11px] text-slate-500 mt-1 leading-normal">Geographical atmospheric baseline for active regional metrics.</p>
                 </div>
                 <div className="mt-3 border-t border-slate-850 pt-2 text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                  <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Standard Ranges Verified</span>
+                  {summary.isCached ? (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="text-amber-300/90 truncate">
+                        Historical fallback ({summary.cachedAt ? new Date(summary.cachedAt).toLocaleTimeString() : 'stale'})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Standard Ranges Verified</span>
+                    </>
+                  )}
                 </div>
               </div>
             )}

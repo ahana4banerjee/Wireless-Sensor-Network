@@ -1,18 +1,76 @@
 import os
+import json
+import threading
+import logging
+from datetime import datetime, timezone
 import pandas as pd
-from fastapi import APIRouter, HTTPException
-from typing import List
+from fastapi import APIRouter, HTTPException, Response
+from typing import Any, Dict, List, Optional
 from ..schemas import AnomaliesResponse, AnalyticsSummary, AnomalyRecord, NetworkHealthHistoryRecord
 
 router = APIRouter()
+logger = logging.getLogger("WSN_Analytics")
 
-# Define dataset absolute path
+# Define dataset & fallback cache paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATASET_PATH = os.path.abspath(os.path.join(BASE_DIR, "..", "..", "..", "data", "processed", "wsn_dataset.csv"))
+PROJECT_ROOT = os.path.abspath(os.path.join(BASE_DIR, "..", "..", ".."))
+DATASET_PATH = os.path.join(PROJECT_ROOT, "data", "processed", "wsn_dataset.csv")
+CACHE_DIR = os.path.join(PROJECT_ROOT, "data", "cache")
+CACHE_FILE = os.path.join(CACHE_DIR, "analytics_cache.json")
+
+_cache_lock = threading.Lock()
+_memory_cache: Dict[str, Dict[str, Any]] = {}
 
 from src.api.database import get_sync_db
 from src.api.models import Telemetry
 from sqlmodel import select, func, desc
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _save_cache_entry(key: str, payload: Any) -> str:
+    """Store latest successful analytics payload in memory and on disk."""
+    ts = _utc_now_iso()
+    entry = {"timestamp": ts, "data": payload}
+    with _cache_lock:
+        _memory_cache[key] = entry
+        try:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            disk_cache = {}
+            if os.path.exists(CACHE_FILE):
+                with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                    disk_cache = json.load(f)
+            disk_cache[key] = entry
+            with open(CACHE_FILE, "w", encoding="utf-8") as f:
+                json.dump(disk_cache, f)
+        except Exception as exc:
+            logger.debug(f"Could not persist analytics cache to disk: {exc}")
+    return ts
+
+
+def _load_cache_entry(key: str) -> Optional[Dict[str, Any]]:
+    """Retrieve last successful analytics payload from memory or disk."""
+    with _cache_lock:
+        if key in _memory_cache:
+            return _memory_cache[key]
+        if os.path.exists(CACHE_FILE):
+            try:
+                with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                    disk_cache = json.load(f)
+                if key in disk_cache:
+                    _memory_cache[key] = disk_cache[key]
+                    return disk_cache[key]
+            except Exception as exc:
+                logger.debug(f"Could not read analytics cache from disk: {exc}")
+    return None
+
+
+def _set_source_headers(response: Optional[Response], source: str, timestamp: str) -> None:
+    if response is not None:
+        response.headers["X-Data-Source"] = source
+        response.headers["X-Cache-Timestamp"] = timestamp
 
 def calculate_scores(battery, signal, latency, loss):
     """Utility to calculate scores matching ML_PIPELINE.md formula."""
@@ -25,8 +83,9 @@ def calculate_scores(battery, signal, latency, loss):
     return nhi, bat_score, sig_score, lat_score, loss_score
 
 @router.get("/anomalies", response_model=AnomaliesResponse)
-def get_anomalies(limit: int = 50):
+def get_anomalies(limit: int = 50, response: Response = None):
     """Returns total anomalies count, anomaly percentage, and a list of recent anomalies."""
+    cache_key = f"anomalies_{limit}"
     try:
         with get_sync_db() as session:
             # Query counts
@@ -59,17 +118,26 @@ def get_anomalies(limit: int = 50):
                     anomaly_flag=t.anomaly_flag
                 ))
                 
-            return AnomaliesResponse(
+            result = AnomaliesResponse(
                 total_anomalies=total_anomalies,
                 anomaly_percentage=anomaly_percentage,
                 recent_anomalies=recent_anomalies
             )
+            ts = _save_cache_entry(cache_key, result.model_dump())
+            _set_source_headers(response, "live", ts)
+            return result
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database aggregation failed: {e}")
+        cached = _load_cache_entry(cache_key)
+        if cached:
+            logger.warning(f"Database unavailable for /anomalies ({e}); serving cached snapshot from {cached['timestamp']}")
+            _set_source_headers(response, "cache", cached["timestamp"])
+            return AnomaliesResponse(**cached["data"])
+        raise HTTPException(status_code=503, detail=f"Database aggregation failed: {e}")
 
 @router.get("/analytics/summary", response_model=AnalyticsSummary)
-def get_analytics_summary():
+def get_analytics_summary(response: Response = None):
     """Returns general summary statistics calculated over the entire dataset."""
+    cache_key = "analytics_summary"
     try:
         with get_sync_db() as session:
             # Query aggregate statistics in a single database round-trip
@@ -85,7 +153,7 @@ def get_analytics_summary():
             result = session.execute(stmt).first()
             
             if not result or result[0] == 0:
-                return AnalyticsSummary(
+                summary = AnalyticsSummary(
                     total_records=0,
                     anomaly_count=0,
                     average_temperature=0.0,
@@ -95,6 +163,9 @@ def get_analytics_summary():
                     average_packet_loss=0.0,
                     average_network_health=0.0
                 )
+                ts = _save_cache_entry(cache_key, summary.model_dump())
+                _set_source_headers(response, "live", ts)
+                return summary
                 
             count, anomaly_sum, avg_temp, avg_hum, avg_bat, avg_lat, avg_loss = result
             
@@ -110,7 +181,7 @@ def get_analytics_summary():
                     nhi_sums += nhi
                 avg_health = nhi_sums / len(health_records)
                 
-            return AnalyticsSummary(
+            summary = AnalyticsSummary(
                 total_records=count,
                 anomaly_count=int(anomaly_sum or 0),
                 average_temperature=round(avg_temp or 0.0, 2),
@@ -120,12 +191,21 @@ def get_analytics_summary():
                 average_packet_loss=round(avg_loss or 0.0, 2),
                 average_network_health=round(avg_health, 2)
             )
+            ts = _save_cache_entry(cache_key, summary.model_dump())
+            _set_source_headers(response, "live", ts)
+            return summary
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database aggregation failed: {e}")
+        cached = _load_cache_entry(cache_key)
+        if cached:
+            logger.warning(f"Database unavailable for /analytics/summary ({e}); serving cached snapshot from {cached['timestamp']}")
+            _set_source_headers(response, "cache", cached["timestamp"])
+            return AnalyticsSummary(**cached["data"])
+        raise HTTPException(status_code=503, detail=f"Database aggregation failed: {e}")
 
 @router.get("/analytics/network-health-history", response_model=List[NetworkHealthHistoryRecord])
-def get_network_health_history(limit: int = 150):
+def get_network_health_history(limit: int = 150, response: Response = None):
     """Returns historical network health index records for WSN network intelligence trend charts."""
+    cache_key = f"network_health_history_{limit}"
     try:
         with get_sync_db() as session:
             # Query recent telemetry records
@@ -150,6 +230,13 @@ def get_network_health_history(limit: int = 150):
             
             # Sort back chronologically for Recharts rendering
             records.sort(key=lambda x: x.unix_ts)
+            ts = _save_cache_entry(cache_key, [r.model_dump() for r in records])
+            _set_source_headers(response, "live", ts)
             return records
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database query failed: {e}")
+        cached = _load_cache_entry(cache_key)
+        if cached:
+            logger.warning(f"Database unavailable for /analytics/network-health-history ({e}); serving cached snapshot from {cached['timestamp']}")
+            _set_source_headers(response, "cache", cached["timestamp"])
+            return [NetworkHealthHistoryRecord(**item) for item in cached["data"]]
+        raise HTTPException(status_code=503, detail=f"Database query failed: {e}")

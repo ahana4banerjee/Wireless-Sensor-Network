@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
 import { wsnApi } from '../../services/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, LineChart, Line, Legend } from 'recharts';
-import { Database, AlertOctagon, Network, TrendingUp, Activity } from 'lucide-react';
+import { Database, AlertOctagon, Network, TrendingUp, Activity, Clock, RefreshCw } from 'lucide-react';
 import { CardSkeleton, ChartSkeleton, TableSkeleton, ErrorCard } from '../ui/Skeletons';
 
 export default function Analytics() {
-  const [summary, setSummary] = useState({ data: null, loading: true, error: null });
-  const [anomaliesData, setAnomaliesData] = useState({ data: null, loading: true, error: null });
-  const [healthHistory, setHealthHistory] = useState({ data: [], loading: true, error: null });
+  const [summary, setSummary] = useState({ data: null, loading: true, error: null, isCached: false, cachedAt: null });
+  const [anomaliesData, setAnomaliesData] = useState({ data: null, loading: true, error: null, isCached: false, cachedAt: null });
+  const [healthHistory, setHealthHistory] = useState({ data: [], loading: true, error: null, isCached: false, cachedAt: null });
 
   const fetchSummary = async () => {
     try {
       setSummary(prev => ({ ...prev, loading: prev.data === null, error: null }));
-      const res = await wsnApi.getAnalyticsSummary();
-      setSummary({ data: res, loading: false, error: null });
+      const res = await wsnApi.getAnalyticsSummaryResilient();
+      setSummary({ data: res.data, loading: false, error: null, isCached: res.isCached, cachedAt: res.cachedAt });
     } catch (err) {
       setSummary(prev => ({ ...prev, loading: false, error: err.message || "Failed to load summary stats." }));
     }
@@ -22,8 +22,8 @@ export default function Analytics() {
   const fetchAnomalies = async () => {
     try {
       setAnomaliesData(prev => ({ ...prev, loading: prev.data === null, error: null }));
-      const res = await wsnApi.getAnomalies(100);
-      setAnomaliesData({ data: res, loading: false, error: null });
+      const res = await wsnApi.getAnomaliesResilient(100);
+      setAnomaliesData({ data: res.data, loading: false, error: null, isCached: res.isCached, cachedAt: res.cachedAt });
     } catch (err) {
       setAnomaliesData(prev => ({ ...prev, loading: false, error: err.message || "Failed to fetch anomalies audit log." }));
     }
@@ -32,8 +32,8 @@ export default function Analytics() {
   const fetchHealthHistory = async () => {
     try {
       setHealthHistory(prev => ({ ...prev, loading: prev.data.length === 0, error: null }));
-      const res = await wsnApi.getNetworkHealthHistory(250);
-      setHealthHistory({ data: res, loading: false, error: null });
+      const res = await wsnApi.getNetworkHealthHistoryResilient(250);
+      setHealthHistory({ data: res.data, loading: false, error: null, isCached: res.isCached, cachedAt: res.cachedAt });
     } catch (err) {
       setHealthHistory(prev => ({ ...prev, loading: false, error: err.message || "Failed to load health history trend." }));
     }
@@ -97,9 +97,26 @@ export default function Analytics() {
   return (
     <div className="flex flex-col gap-8 w-full">
       {/* Header title */}
-      <div>
-        <h2 className="text-2xl font-bold text-white m-0 font-sans">Network Intelligence</h2>
-        <p className="text-slate-400 text-sm mt-1">Sensing analytics, anomaly audit feeds, and chronological Network Health Index (NHI) metrics.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-white m-0 font-sans">Network Intelligence</h2>
+          <p className="text-slate-400 text-sm mt-1">Sensing analytics, anomaly audit feeds, and chronological Network Health Index (NHI) metrics.</p>
+        </div>
+        {(summary.isCached || anomaliesData.isCached || healthHistory.isCached) && (
+          <div className="flex items-center gap-3 px-3.5 py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-200 text-xs font-mono">
+            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              Showing cached historical data (Last updated:{' '}
+              {new Date(summary.cachedAt || anomaliesData.cachedAt || healthHistory.cachedAt).toLocaleString()})
+            </span>
+            <button
+              onClick={loadAll}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-400/30 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" /> Retry
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Dataset Summary Metrics */}
