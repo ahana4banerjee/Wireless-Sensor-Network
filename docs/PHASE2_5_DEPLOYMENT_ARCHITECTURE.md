@@ -19,19 +19,22 @@ graph TD
     
     subgraph Render_Cloud["Render Cloud Environment"]
         Backend["FastAPI REST Service (Uvicorn Web Server)"]
-        Database[(Render PostgreSQL 17)]
+    end
+
+    subgraph Neon_Cloud["Neon Serverless PostgreSQL"]
+        Database[(Neon PostgreSQL)]
     end
     
     %% Connections
     User -->|HTTPS Requests| Frontend
     Frontend -->|REST API Requests| Backend
-    Backend -->|Internal Private TCP/SSL| Database
+    Backend -->|TLS Pooled & Direct| Database
 ```
 
 ### 1.1 Service Layout and Hosting Providers
 *   **Frontend Dashboard (React SPA)**: Hosted on **Vercel** with global CDN caching. The client-side dashboard queries REST endpoints dynamically. To maintain compatibility with free-tier hosting limits, the public cloud dashboard is configured with **`DEMO_MODE=True`** to query and replay historical sensor timelines, keeping maps and charts fully functional.
 *   **REST API Backend (FastAPI)**: Hosted on **Render** as a Python Web Service. It runs on a managed container instance utilizing a single Uvicorn worker process to maintain tight control over memory usage and connection pools.
-*   **Database Store (PostgreSQL 17)**: Hosted on **Render PostgreSQL**. The database schema is fully managed via SQLAlchemy-based SQLModel representations, and database schema migrations are executed using Alembic.
+*   **Database Store (PostgreSQL)**: Hosted on **Neon Serverless PostgreSQL**. The database schema is managed via SQLModel representations and Alembic migrations, using direct connections for migrations/sync tasks and PgBouncer pooled connections for async web traffic.
 
 ### 1.2 Model Serving and Forecast Processing
 Machine learning models (comprising Linear Regression and Gradient Boosting estimators) are packaged and stored directly within the backend directory (`models/`).

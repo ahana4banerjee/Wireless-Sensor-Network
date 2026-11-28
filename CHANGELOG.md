@@ -2,6 +2,16 @@
 
 All notable changes to the Intelligent Wireless Sensor Network (WSN) Platform will be documented in this file.
 
+## [2.6.0] - 2026-11-29
+### Changed
+- **Neon PostgreSQL Migration**: Migrated cloud PostgreSQL hosting from Render PostgreSQL to **Neon Serverless PostgreSQL** (`aws-us-east-2`).
+- **Engine & Driver Compatibility**: Updated `src/api/database.py` and `alembic/env.py` to support both `DATABASE_URL_POOLED` and `ASYNC_DATABASE_URL`, normalize `postgresql+asyncpg://` URLs, strip incompatible `sslmode`/`channel_binding` query params for `asyncpg`, disable prepared statement caching on `-pooler` endpoints, and add `pool_recycle=300`, `connect_timeout=15`, and `get_sync_db()` retry backoff for Neon scale-to-zero wake-up.
+
+### Added
+- **Database Health Endpoint**: Added `GET /api/health/db` in `src/api/main.py` to verify live PostgreSQL connectivity.
+- **3-Tier Dashboard Resilience**: Added backend in-memory/disk fallback caching (`X-Data-Source`, `X-Cache-Timestamp` headers) on analytics endpoints and frontend `localStorage` caching, 12s request timeouts, exponential backoff retries, and `CACHED` / historical fallback indicators in `Overview.jsx` and `Analytics.jsx`.
+- **Automated Weekly Backups**: Added `.github/workflows/db_backup.yml` to run compressed `pg_dump` backups to GitHub Actions Artifacts with 30-day retention.
+
 ## [2.5.0] - 2026-07-05
 ### Added
 - **PostgreSQL 17 Database Migration**: Replaced the flat CSV/JSON local file database storage with a production-grade relational PostgreSQL persistence layer utilizing SQLModel.

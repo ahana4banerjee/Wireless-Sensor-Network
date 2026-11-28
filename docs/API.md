@@ -27,16 +27,26 @@ This document contains the REST API reference manuals and Pydantic validation sc
     ]
     ```
 
-### 1.2 System Health
+### 1.2 System & Database Health
 *   **Route**: `GET /api/health`
-*   **Role**: Service connectivity checks.
+*   **Role**: Fast service connectivity check.
 *   **Response Payload**:
     ```json
     {
-      "status": "healthy",
-      "service": "wsn-rest-gateway"
+      "status": "online",
+      "service": "wsn-api"
     }
     ```
+*   **Route**: `GET /api/health/db`
+*   **Role**: Verifies live PostgreSQL connectivity (and wakes Neon compute if suspended). Returns `503 Service Unavailable` if PostgreSQL is unreachable.
+*   **Response Payload**:
+    ```json
+    {
+      "status": "connected",
+      "database": "neondb"
+    }
+    ```
+*   **Analytics Fallback Headers**: `GET /api/analytics/summary`, `GET /api/anomalies`, and `GET /api/analytics/network-health-history` expose `X-Data-Source` (`live` or `cache`) and `X-Cache-Timestamp` (UTC ISO-8601) so the frontend can distinguish live database results from cached historical fallback data.
 
 ---
 

@@ -9,14 +9,14 @@ This document records the configurations, hosting specifications, operational li
 The production infrastructure uses a decoupled, serverless-first layout:
 1.  **Frontend Dashboard**: Deployed on **Vercel** as a static Single Page Application (SPA).
 2.  **REST API Service**: Deployed on **Render** as a Python FastAPI Web Service.
-3.  **Database Instance**: Deployed on **Render PostgreSQL 17** (co-located in the same region).
+3.  **Database Instance**: Deployed on **Neon Serverless PostgreSQL** (AWS US East `us-east-2`), with mandatory TLS and scale-to-zero compute.
 4.  **Ingestion/Watchdog Daemon**: Disabled in cloud production due to Render free-tier limitations (which charge for persistent background workers). Instead, the system uses the stateless **Demo Mode** fallback to simulate live telemetry.
 
 ```mermaid
 graph TD
     %% Main Client View
     Client["Dashboard UI (Vercel)"] -->|"REST Queries (HTTPS)"| API["FastAPI REST Service (Render)"]
-    API -->|Read/Write (Private SSL Connection)| DB["Render PostgreSQL 17"]
+    API -->|"Read/Write (TLS / Pooled & Direct)"| DB["Neon Serverless PostgreSQL"]
 ```
 
 ---
@@ -32,17 +32,15 @@ graph TD
 *   **Hosting**: Running as a managed web service on Render.
 *   **Model Serving**: Serialized model files (`models/*.pkl`) are loaded into memory by the FastAPI application on startup. Prediction and forecast requests are processed in-memory during API calls, eliminating the need for a standalone model hosting microservice.
 
-### 2.3 Database Store (Render PostgreSQL)
-*   **Hosting**: Managed PostgreSQL 17 instance on Render.
-*   **Free-Tier Limit (9-Connection Bottleneck)**: Render’s free tier limits database access to **9 concurrent connections**. Exceeding this limit drops connections with `SSL connection has been closed unexpectedly`.
-*   **Mitigation Settings**:
-    *   `src/api/database.py` enforces tight pool limits: async engine (`pool_size=3`, `max_overflow=2`), sync engine (`pool_size=2`, `max_overflow=1`).
-    *   **Worker Constraints**: Web services are locked to `--workers 1` to prevent multiple workers from duplicating pool boundaries.
-    *   **Manual Upgrades / Seeding**: To run Alembic migrations (`alembic upgrade head`) or database seed scripts (`seed.py`) locally, developers must temporarily **Suspend** the Render FastAPI web service to clear connection counts.
-- **Windows IPv6 SNI Bypass**: Windows DNS routes database requests via IPv6, which is dropped by Render. To bypass this, `.env.production` maps the direct IPv4 IP address `35.227.164.209` using the `hostaddr` parameter while sending standard SNI headers.
-  ```env
-  DATABASE_URL="postgresql://wsn_user:pass@dpg-xxx.oregon-postgres.render.com/wsn?sslmode=require&hostaddr=35.227.164.209"
-  ```
+### 2.3 Database Store (Neon Serverless PostgreSQL)
+*   **Hosting**: Managed serverless PostgreSQL on **Neon** (`aws-us-east-2`), replacing the previous Render PostgreSQL instance.
+*   **Direct vs. Pooled Connections**:
+    *   `DATABASE_URL` (**Direct** endpoint): Used by `sync_engine` (`psycopg2`), Alembic schema migrations (`alembic upgrade head`), CSV seeding (`src/db/seed.py`), and `pg_dump` backups.
+    *   `DATABASE_URL_POOLED` / `ASYNC_DATABASE_URL` (**Pooled** `-pooler` PgBouncer endpoint): Used by `async_engine` (`asyncpg`). `src/api/database.py` automatically normalizes the scheme to `postgresql+asyncpg://`, enforces `ssl="require"`, and sets `statement_cache_size=0` for PgBouncer compatibility.
+*   **Scale-to-Zero & Connection Resilience**:
+    *   Neon suspends compute after inactivity. Both engines configure `pool_pre_ping=True`, `pool_recycle=300`, and a 15-second connection timeout (`connect_timeout=15` / `timeout=15`), while `get_sync_db()` retries transient wake-up connection errors with backoff.
+    *   **Graceful Dashboard Fallback**: Analytics endpoints (`/api/analytics/summary`, `/api/anomalies`, `/api/analytics/network-health-history`) cache successful responses in memory/disk (`data/cache/`) with `X-Data-Source` and `X-Cache-Timestamp` headers, and the React dashboard caches responses in `localStorage` with a `CACHED` indicator if PostgreSQL is unreachable.
+*   **Automated Backups**: Weekly compressed `pg_dump` backups run via `.github/workflows/db_backup.yml` (using the `NEON_DATABASE_URL` GitHub secret) and are stored as GitHub Actions Artifacts with 30-day retention.
 
 ---
 
