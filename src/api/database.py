@@ -9,7 +9,7 @@ env_file = ".env.production" if os.getenv("APP_ENV") == "production" else ".env"
 load_dotenv(dotenv_path=env_file)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
-ASYNC_DATABASE_URL = os.getenv("ASYNC_DATABASE_URL")
+ASYNC_DATABASE_URL = os.getenv("DATABASE_URL_POOLED")
 
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL environment variable is not set in .env")
